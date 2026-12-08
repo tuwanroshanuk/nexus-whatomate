@@ -62,7 +62,7 @@ func (m *Manager) resolveICEServers(now time.Time) ([]webrtc.ICEServer, error) {
 		return servers, nil
 	}
 	if keyID == "" || apiToken == "" {
-		return nil, fmt.Errorf("Cloudflare TURN requires both key ID and API token")
+		return nil, fmt.Errorf("configure both a key ID and an API token for Cloudflare TURN")
 	}
 
 	cfServers, err := getCloudflareTURNServers(context.Background(), now, keyID, apiToken)
@@ -173,9 +173,9 @@ func fetchCloudflareTURNServers(ctx context.Context, keyID, apiToken string) ([]
 	if err != nil {
 		return nil, 0, fmt.Errorf("generate Cloudflare TURN credentials: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("Cloudflare TURN credential API returned HTTP %d", resp.StatusCode)
+		return nil, 0, fmt.Errorf("generate Cloudflare TURN credentials: unexpected HTTP status %d", resp.StatusCode)
 	}
 
 	var payload cloudflareTURNResponse
@@ -183,7 +183,7 @@ func fetchCloudflareTURNServers(ctx context.Context, keyID, apiToken string) ([]
 		return nil, 0, fmt.Errorf("decode Cloudflare TURN credentials: %w", err)
 	}
 	if len(payload.ICEServers) == 0 {
-		return nil, 0, fmt.Errorf("Cloudflare TURN credential API returned no ICE servers")
+		return nil, 0, fmt.Errorf("generate Cloudflare TURN credentials: response had no ICE servers")
 	}
 
 	servers := make([]webrtc.ICEServer, 0, len(payload.ICEServers))
@@ -200,7 +200,7 @@ func fetchCloudflareTURNServers(ctx context.Context, keyID, apiToken string) ([]
 		servers = append(servers, ice)
 	}
 	if !hasTURNServer(servers) {
-		return nil, 0, fmt.Errorf("Cloudflare TURN response contained no usable TURN servers")
+		return nil, 0, fmt.Errorf("generate Cloudflare TURN credentials: response contained no usable TURN servers")
 	}
 
 	return servers, time.Duration(ttl) * time.Second, nil

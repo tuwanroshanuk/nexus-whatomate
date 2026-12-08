@@ -150,12 +150,12 @@ func (p *PiperTTS) UpdateSettings(settings Settings) (Settings, error) {
 	}
 	if settings.DefaultProvider == "gemini" {
 		if configured, _ := p.GeminiConfigured(); !configured {
-			return Settings{}, fmt.Errorf("Gemini TTS credentials are not configured")
+			return Settings{}, fmt.Errorf("configure Gemini TTS credentials first")
 		}
 	}
 	if settings.DefaultProvider == "google_cloud" {
 		if configured, _ := p.GoogleCloudConfigured(); !configured {
-			return Settings{}, fmt.Errorf("Google Cloud TTS credentials are not configured")
+			return Settings{}, fmt.Errorf("configure Google Cloud TTS credentials first")
 		}
 		if strings.TrimSpace(settings.GoogleCloudVoice) == "" {
 			return Settings{}, fmt.Errorf("select a Google Cloud TTS voice")
@@ -349,7 +349,7 @@ func (p *PiperTTS) UninstallModel(name string) (int64, error) {
 		if p.ModelPath != "" && filepath.Base(p.ModelPath) == filename && fileExists(p.ModelPath) {
 			return 0, fmt.Errorf("this model is configured outside the managed model directory and cannot be uninstalled here")
 		}
-		return 0, fmt.Errorf("Piper model %q is not installed in the managed model directory", filename)
+		return 0, fmt.Errorf("install the Piper model %q in the managed model directory first", filename)
 	}
 
 	var freed int64
@@ -389,7 +389,7 @@ func (p *PiperTTS) resolveModel(model string) (string, error) {
 	if p.ModelPath != "" && filepath.Base(p.ModelPath) == base && fileExists(p.ModelPath) {
 		return p.ModelPath, nil
 	}
-	return "", fmt.Errorf("Piper model %q is not installed", model)
+	return "", fmt.Errorf("install the Piper model %q first", model)
 }
 
 func configString(config map[string]any, key string) string {

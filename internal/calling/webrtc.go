@@ -13,12 +13,12 @@ import (
 // negotiateWebRTC answers a WhatsApp user-initiated call.
 //
 // Correct media order for UIC:
-//   1. Apply Meta's SDP offer.
-//   2. Generate our SDP answer.
-//   3. pre_accept with that answer.
-//   4. Establish ICE + DTLS-SRTP.
-//   5. accept with the exact same SDP answer.
-//   6. Start the resident IVR media stream immediately.
+//  1. Apply Meta's SDP offer.
+//  2. Generate our SDP answer.
+//  3. pre_accept with that answer.
+//  4. Establish ICE + DTLS-SRTP.
+//  5. accept with the exact same SDP answer.
+//  6. Start the resident IVR media stream immediately.
 //
 // Accepting before step 4 can make the Android client briefly display a
 // connected call while DTLS is still unresolved, then terminate with
@@ -407,7 +407,9 @@ func (m *Manager) createPeerConnectionWithAnswerDTLSRole(answerDTLSRole webrtc.D
 	// must not tear down the whole application-level call session underneath the
 	// lifecycle manager.
 	settingEngine.DisableCloseByDTLS(true)
-	settingEngine.SetAnsweringDTLSRole(answerDTLSRole)
+	if err := settingEngine.SetAnsweringDTLSRole(answerDTLSRole); err != nil {
+		return nil, fmt.Errorf("set answering DTLS role: %w", err)
+	}
 
 	if m.config.PublicIP != "" && !m.config.RelayOnly {
 		if err := settingEngine.SetICEAddressRewriteRules(webrtc.ICEAddressRewriteRule{

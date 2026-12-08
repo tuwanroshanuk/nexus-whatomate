@@ -110,7 +110,7 @@ func (a *App) TestIVRHTTPCallback(r *fastglue.Request) error {
 		a.Log.Warn("IVR HTTP test failed", "error", err, "url", parsedURL.String())
 		return r.SendErrorEnvelope(fasthttp.StatusBadGateway, "HTTP test request failed: "+err.Error(), nil, "")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	const maxSchemaResponse = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSchemaResponse+1))

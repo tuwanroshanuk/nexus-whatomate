@@ -191,7 +191,7 @@ func (p *PiperTTS) GetProviderStatus() ProviderStatus {
 func (p *PiperTTS) SetGeminiAPIKey(apiKey string) error {
 	apiKey = strings.TrimSpace(apiKey)
 	if apiKey == "" {
-		return fmt.Errorf("Gemini API key is required")
+		return fmt.Errorf("provide a Gemini API key")
 	}
 	encrypted, err := p.encryptSecret(apiKey)
 	if err != nil {
@@ -226,7 +226,7 @@ func (p *PiperTTS) geminiAPIKey() (string, error) {
 		return "", err
 	}
 	if secrets.GeminiAPIKey == "" {
-		return "", fmt.Errorf("Gemini TTS credentials are not configured")
+		return "", fmt.Errorf("configure Gemini TTS credentials first")
 	}
 	return p.decryptSecret(secrets.GeminiAPIKey)
 }
@@ -316,11 +316,11 @@ func (p *PiperTTS) generateGemini(text string, config map[string]any, settings S
 		}
 		var parsed geminiResponse
 		if err := json.Unmarshal(responseData, &parsed); err != nil {
-			lastErr = fmt.Errorf("Gemini TTS returned an invalid response")
+			lastErr = fmt.Errorf("generate Gemini TTS audio: invalid response")
 			continue
 		}
 		if resp.StatusCode >= 500 && attempt == 0 {
-			lastErr = fmt.Errorf("Gemini TTS temporarily failed with HTTP %d", resp.StatusCode)
+			lastErr = fmt.Errorf("generate Gemini TTS audio: temporary HTTP failure %d", resp.StatusCode)
 			time.Sleep(350 * time.Millisecond)
 			continue
 		}
@@ -332,7 +332,7 @@ func (p *PiperTTS) generateGemini(text string, config map[string]any, settings S
 			return "", fmt.Errorf("%s", message)
 		}
 		if len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 || parsed.Candidates[0].Content.Parts[0].InlineData.Data == "" {
-			return "", fmt.Errorf("Gemini TTS response did not contain audio")
+			return "", fmt.Errorf("generate Gemini TTS audio: response had no audio")
 		}
 		decoded, err = base64.StdEncoding.DecodeString(parsed.Candidates[0].Content.Parts[0].InlineData.Data)
 		if err != nil {
@@ -342,7 +342,7 @@ func (p *PiperTTS) generateGemini(text string, config map[string]any, settings S
 		break
 	}
 	if lastErr != nil {
-		return "", fmt.Errorf("Gemini TTS request failed: %w", lastErr)
+		return "", fmt.Errorf("generate Gemini TTS audio: %w", lastErr)
 	}
 
 	pcmPath := outPath + ".tmp.pcm"
@@ -356,7 +356,7 @@ func (p *PiperTTS) generateGemini(text string, config map[string]any, settings S
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("Gemini audio conversion failed: %w (stderr: %s)", err, stderr.String())
+		return "", fmt.Errorf("convert Gemini audio: %w (stderr: %s)", err, stderr.String())
 	}
 	if err := os.Rename(tmpOgg, outPath); err != nil {
 		return "", err
@@ -449,7 +449,7 @@ func (p *PiperTTS) googleCloudCredentialsJSON() (string, error) {
 		return "", err
 	}
 	if secrets.GoogleCloudServiceAccount == "" {
-		return "", fmt.Errorf("Google Cloud TTS credentials are not configured")
+		return "", fmt.Errorf("configure Google Cloud TTS credentials first")
 	}
 	return p.decryptSecret(secrets.GoogleCloudServiceAccount)
 }
@@ -505,13 +505,13 @@ func (p *PiperTTS) ListGoogleCloudVoices(ctx context.Context) ([]GoogleCloudVoic
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("Google Cloud TTS voices request returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return nil, fmt.Errorf("list Google Cloud TTS voices: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	var parsed googleCloudVoicesResponse
 	if err := json.Unmarshal(data, &parsed); err != nil {
@@ -540,7 +540,7 @@ func (p *PiperTTS) generateGoogleCloud(text string, config map[string]any, setti
 		voice = settings.GoogleCloudVoice
 	}
 	if voice == "" {
-		return "", fmt.Errorf("Google Cloud TTS voice is not selected")
+		return "", fmt.Errorf("select a Google Cloud TTS voice first")
 	}
 	language := configString(config, "tts_google_cloud_language")
 	if language == "" {
@@ -601,20 +601,20 @@ func (p *PiperTTS) generateGoogleCloud(text string, config map[string]any, setti
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20))
 	if err != nil {
 		return "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("Google Cloud TTS returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return "", fmt.Errorf("generate Google Cloud TTS audio: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	var parsed googleCloudSynthesizeResponse
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		return "", err
 	}
 	if parsed.AudioContent == "" {
-		return "", fmt.Errorf("Google Cloud TTS response did not contain audio")
+		return "", fmt.Errorf("generate Google Cloud TTS audio: response had no audio")
 	}
 	wav, err := base64.StdEncoding.DecodeString(parsed.AudioContent)
 	if err != nil {
@@ -630,7 +630,7 @@ func (p *PiperTTS) generateGoogleCloud(text string, config map[string]any, setti
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("Google Cloud TTS audio conversion failed: %w (stderr: %s)", err, stderr.String())
+		return "", fmt.Errorf("convert Google Cloud TTS audio: %w (stderr: %s)", err, stderr.String())
 	}
 	if err := os.Rename(tmpOgg, outPath); err != nil {
 		return "", err

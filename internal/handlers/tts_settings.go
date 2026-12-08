@@ -93,7 +93,7 @@ func (a *App) downloadTTSAsset(ctx context.Context, rawURL string, maxBytes int6
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("download returned HTTP %d", resp.StatusCode)
 	}

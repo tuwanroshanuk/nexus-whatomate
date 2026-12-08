@@ -83,10 +83,6 @@ func (m *Manager) StartWatchdog(ctx context.Context) {
 func (m *Manager) sweepStuckSessions() {
 	defer m.recoverAndLog("sweepStuckSessions", "")
 
-	maxDuration := time.Duration(m.config.MaxCallDuration) * time.Second
-	if maxDuration <= 0 {
-		maxDuration = time.Hour
-	}
 	const maxNegotiationAge = 90 * time.Second
 	const absoluteMaxAge = 6 * time.Hour
 	now := time.Now()
