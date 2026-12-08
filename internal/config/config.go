@@ -120,6 +120,7 @@ type RedisConfig struct {
 	Password string `koanf:"password"`
 	DB       int    `koanf:"db"`
 	TLS      bool   `koanf:"tls"`
+	PoolSize int    `koanf:"pool_size"`
 }
 type JWTConfig struct {
 	Secret            string `koanf:"secret"`

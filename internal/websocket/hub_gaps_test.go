@@ -76,10 +76,10 @@ func TestHub_FilterOnlineUsers_ReturnsOnlyOnlineSubset(t *testing.T) {
 	assert.ElementsMatch(t, []uuid.UUID{online1, online2}, got)
 }
 
-func TestHub_FilterOnlineUsers_NilForUnknownOrg(t *testing.T) {
+func TestHub_FilterOnlineUsers_EmptyForUnknownOrg(t *testing.T) {
 	hub := newTestHub(t)
 	got := hub.FilterOnlineUsers(uuid.New(), []uuid.UUID{uuid.New()})
-	assert.Nil(t, got)
+	assert.Empty(t, got)
 }
 
 func TestHub_FilterOnlineUsers_EmptyInputReturnsEmpty(t *testing.T) {

@@ -131,12 +131,39 @@ func runMigrate(args []string) {
 	lo.Info("Migrations completed")
 }
 
+// Docker can start the containers concurrently after a host reboot. Keep
+// polling inside the process while Postgres and Redis recover their data.
+func waitForDependency[T any](ctx context.Context, name string, lo logf.Logger, connect func() (T, error)) (T, error) {
+	var zero T
+	waitCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+
+	delay := 250 * time.Millisecond
+	for {
+		value, err := connect()
+		if err == nil {
+			return value, nil
+		}
+		lo.Warn("Waiting for dependency", "dependency", name, "error", err, "retry_in", delay)
+		timer := time.NewTimer(delay)
+		select {
+		case <-waitCtx.Done():
+			timer.Stop()
+			return zero, fmt.Errorf("%s unavailable: %w", name, err)
+		case <-timer.C:
+		}
+		delay = min(delay*2, 3*time.Second)
+	}
+}
+
 func runServer(args []string) {
 	serverFlags := flag.NewFlagSet("server", flag.ExitOnError)
 	configPath := serverFlags.String("config", "config.toml", "Path to config file")
 	migrate := serverFlags.Bool("migrate", false, "Run database migrations")
 	numWorkers := serverFlags.Int("workers", 1, "Number of workers to run (0 to disable embedded workers)")
 	_ = serverFlags.Parse(args)
+	shutdownCtx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
 
 	// Initialize logger
 	lo := logf.New(logf.Opts{
@@ -183,7 +210,12 @@ func runServer(args []string) {
 	}
 
 	// Connect to PostgreSQL
-	db, err := database.NewPostgres(&cfg.Database, cfg.App.Debug)
+	db, err := waitForDependency(shutdownCtx, "PostgreSQL", lo, func() (*gorm.DB, error) {
+		return database.NewPostgres(&cfg.Database, cfg.App.Debug)
+	})
+	if shutdownCtx.Err() != nil {
+		return
+	}
 	if err != nil {
 		lo.Fatal("Failed to connect to database", "error", err)
 	}
@@ -197,7 +229,12 @@ func runServer(args []string) {
 	}
 
 	// Connect to Redis
-	rdb, err := database.NewRedis(&cfg.Redis)
+	rdb, err := waitForDependency(shutdownCtx, "Redis", lo, func() (*redis.Client, error) {
+		return database.NewRedis(&cfg.Redis)
+	})
+	if shutdownCtx.Err() != nil {
+		return
+	}
 	if err != nil {
 		lo.Fatal("Failed to connect to Redis", "error", err)
 	}
@@ -271,6 +308,7 @@ func runServer(args []string) {
 	// caller look like a failure. Stopped via watchdogCancel on shutdown.
 	watchdogCtx, watchdogCancel := context.WithCancel(context.Background())
 	go app.CallManager.StartWatchdog(watchdogCtx)
+	go app.CallManager.KeepCloudflareTURNWarm(watchdogCtx)
 	defer watchdogCancel()
 
 	// Initialize provider-aware TTS. Local Piper remains available when its
@@ -358,9 +396,8 @@ func runServer(args []string) {
 	}
 
 	// Graceful shutdown
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	<-shutdownCtx.Done()
+	watchdogCancel()
 
 	lo.Info("Shutting down...")
 
@@ -387,7 +424,9 @@ func runServer(args []string) {
 
 	// Then stop server
 	lo.Info("Stopping server...")
-	if err := server.Shutdown(); err != nil {
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelDrain()
+	if err := server.ShutdownWithContext(drainCtx); err != nil {
 		lo.Error("Server shutdown error", "error", err)
 	}
 	lo.Info("Server stopped")

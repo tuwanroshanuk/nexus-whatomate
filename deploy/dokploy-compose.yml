@@ -1,9 +1,19 @@
+x-whatomate-image: &whatomate-image
+  image: ${WHATOMATE_IMAGE:-ghcr.io/tuwanroshanuk/nexus-whatomate:develop}
+  pull_policy: always
+
+x-logging: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
 services:
   whatomate:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    image: ${COMPOSE_PROJECT_NAME:-nexus-support}-whatomate:local
+    <<: *whatomate-image
+    init: true
+    stop_grace_period: 20s
+    logging: *bounded-logs
     command: ["server", "-config", "config.toml"]
     restart: unless-stopped
     depends_on:
@@ -15,6 +25,7 @@ services:
         condition: service_completed_successfully
     environment: &whatomate-environment
       TZ: ${TZ:-UTC}
+      GOMEMLIMIT: ${WHATOMATE_GO_MEMORY_LIMIT:-160MiB}
 
       WHATOMATE_APP__NAME: ${WHATOMATE_APP__NAME:-Codait One}
       WHATOMATE_APP__ENVIRONMENT: production
@@ -29,12 +40,15 @@ services:
       WHATOMATE_DATABASE__PASSWORD: ${POSTGRES_PASSWORD}
       WHATOMATE_DATABASE__NAME: ${POSTGRES_DB}
       WHATOMATE_DATABASE__SSL_MODE: disable
+      WHATOMATE_DATABASE__MAX_OPEN_CONNS: ${WHATOMATE_DATABASE__MAX_OPEN_CONNS:-8}
+      WHATOMATE_DATABASE__MAX_IDLE_CONNS: ${WHATOMATE_DATABASE__MAX_IDLE_CONNS:-2}
 
       WHATOMATE_REDIS__HOST: redis
       WHATOMATE_REDIS__PORT: "6379"
       WHATOMATE_REDIS__PASSWORD: ${REDIS_PASSWORD}
       WHATOMATE_REDIS__DB: "0"
       WHATOMATE_REDIS__TLS: "false"
+      WHATOMATE_REDIS__POOL_SIZE: ${WHATOMATE_REDIS__POOL_SIZE:-12}
 
       WHATOMATE_JWT__SECRET: ${WHATOMATE_JWT__SECRET}
 
@@ -57,9 +71,9 @@ services:
       WHATOMATE_RATE_LIMIT__ENABLED: "true"
       WHATOMATE_RATE_LIMIT__TRUST_PROXY: "true"
 
-      WHATOMATE_CALLING__PUBLIC_IP: 62.171.189.222
-      WHATOMATE_CALLING__UDP_PORT_MIN: "50000"
-      WHATOMATE_CALLING__UDP_PORT_MAX: "50999"
+      WHATOMATE_CALLING__PUBLIC_IP: ${WHATOMATE_CALLING__PUBLIC_IP:-62.171.189.222}
+      WHATOMATE_CALLING__UDP_PORT_MIN: ${WHATOMATE_CALLING__UDP_PORT_MIN:-50000}
+      WHATOMATE_CALLING__UDP_PORT_MAX: ${WHATOMATE_CALLING__UDP_PORT_MAX:-50100}
       # Forced to true by default: ICE was intermittently selecting the
       # host-candidate pair (direct to the Docker port-mapped bridge) whose
       # DTLS/SRTP handshake proved unreliable — either stalling indefinitely
@@ -82,25 +96,22 @@ services:
     expose:
       - "8080"
     ports:
-      - "50000-50999:50000-50999/udp"
+      - "${WHATOMATE_CALLING__UDP_PORT_MIN:-50000}-${WHATOMATE_CALLING__UDP_PORT_MAX:-50100}:${WHATOMATE_CALLING__UDP_PORT_MIN:-50000}-${WHATOMATE_CALLING__UDP_PORT_MAX:-50100}/udp"
     networks:
       - whatomate
-    # `restart: unless-stopped` only fires on process exit. If the server
-    # hangs (deadlock, exhausted DB pool, a goroutine stuck without
-    # panicking) without exiting, nothing restarts it and IVR/calling stays
-    # down until someone notices. This healthcheck + the app's own /health
-    # endpoint lets Dokploy/Docker detect that and recycle the container.
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
-      interval: 15s
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/ready"]
+      interval: 20s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 60s
+      start_interval: 2s
 
   # Run schema changes once per deployment. A plain application restart no
   # longer repeats every AutoMigrate, index statement, seed, and backfill.
   whatomate-migrate:
-    image: ${COMPOSE_PROJECT_NAME:-nexus-support}-whatomate:local
+    <<: *whatomate-image
+    logging: *bounded-logs
     command: ["migrate", "-config", "config.toml"]
     restart: "no"
     depends_on:
@@ -116,15 +127,31 @@ services:
 
   postgres:
     image: postgres:17-alpine
+    logging: *bounded-logs
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - max_connections=${WHATOMATE_POSTGRES_MAX_CONNECTIONS:-24}
+      - -c
+      - work_mem=1MB
+      - -c
+      - maintenance_work_mem=24MB
+      - -c
+      - autovacuum_work_mem=12MB
+      - -c
+      - max_parallel_workers_per_gather=0
     restart: unless-stopped
     environment:
-      TZ: ${TZ}
+      TZ: ${TZ:-UTC}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 10s
+      start_interval: 2s
       timeout: 5s
       retries: 10
       start_period: 20s
@@ -135,13 +162,24 @@ services:
 
   redis:
     image: redis:7-alpine
+    logging: *bounded-logs
     restart: unless-stopped
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD}
+      - --maxmemory
+      - ${WHATOMATE_REDIS_MAXMEMORY:-64mb}
+      - --maxmemory-policy
+      - noeviction
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$${REDIS_PASSWORD}" redis-cli ping | grep -qx PONG']
       interval: 10s
+      start_interval: 2s
       timeout: 5s
       retries: 10
       start_period: 10s

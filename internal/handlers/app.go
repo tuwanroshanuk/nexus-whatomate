@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -112,19 +113,21 @@ func (a *App) HealthCheck(r *fastglue.Request) error {
 
 // ReadyCheck returns server readiness status
 func (a *App) ReadyCheck(r *fastglue.Request) error {
+	ctx, cancel := context.WithTimeout(r.RequestCtx, 3*time.Second)
+	defer cancel()
 	// Check database connection
 	sqlDB, err := a.DB.DB()
 	if err != nil {
 		a.Log.Error("Database connection error", "error", err)
 		return r.SendErrorEnvelope(500, "Database connection error", nil, "")
 	}
-	if err := sqlDB.Ping(); err != nil {
+	if err := sqlDB.PingContext(ctx); err != nil {
 		a.Log.Error("Database ping failed", "error", err)
 		return r.SendErrorEnvelope(500, "Database ping failed", nil, "")
 	}
 
 	// Check Redis connection
-	if err := a.Redis.Ping(r.RequestCtx).Err(); err != nil {
+	if err := a.Redis.Ping(ctx).Err(); err != nil {
 		a.Log.Error("Redis connection error", "error", err)
 		return r.SendErrorEnvelope(500, "Redis connection error", nil, "")
 	}

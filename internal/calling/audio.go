@@ -1,6 +1,7 @@
 package calling
 
 import (
+	"container/list"
 	"fmt"
 	"io"
 	"os"
@@ -13,58 +14,62 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// mediaRuntime is a process-resident media cache. IVR assets are parsed once
-// into Opus packets and then reused by every call. This removes file I/O and
-// OGG parsing from the realtime call path and keeps the media engine hot for
-// the lifetime of the server process.
+// Keep frequently used IVR audio resident without scanning or loading the
+// entire voice library when the server starts.
 type mediaRuntime struct {
-	mu    sync.RWMutex
-	cache map[string][][]byte
+	mu         sync.Mutex
+	cache      map[string]*list.Element
+	order      list.List
+	used       int
+	budget     int
+	generation uint64
 }
 
-var hotMedia = newMediaRuntime()
-
-func newMediaRuntime() *mediaRuntime {
-	r := &mediaRuntime{cache: make(map[string][][]byte)}
-	// Prewarm the conventional audio directory without blocking startup.
-	// Assets outside this directory are cached lazily on first use.
-	go r.prewarmDir("./audio")
-	return r
+type cachedMedia struct {
+	path    string
+	packets [][]byte
+	size    int
 }
 
-func (r *mediaRuntime) prewarmDir(dir string) {
-	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d == nil || d.IsDir() {
-			return nil
-		}
-		if strings.EqualFold(filepath.Ext(path), ".ogg") || strings.EqualFold(filepath.Ext(path), ".opus") {
-			_, _ = r.packets(path)
-		}
-		return nil
-	})
+var hotMedia = &mediaRuntime{
+	cache:  make(map[string]*list.Element),
+	budget: 12 * 1024 * 1024,
 }
 
-// InvalidateHotMedia drops a process-cached audio file so the next play reads
-// the current bytes from disk. Required after hold/ringback uploads that
-// overwrite or replace an existing path.
+// InvalidateHotMedia drops a cached file after an upload replaces it.
 func InvalidateHotMedia(filePath string) {
-	if strings.TrimSpace(filePath) == "" {
-		return
+	if strings.TrimSpace(filePath) != "" {
+		hotMedia.invalidate(filepath.Clean(filePath))
 	}
-	clean := filepath.Clean(filePath)
-	hotMedia.mu.Lock()
-	delete(hotMedia.cache, clean)
-	hotMedia.mu.Unlock()
+}
+
+func (r *mediaRuntime) invalidate(path string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.generation++
+	if entry := r.cache[path]; entry != nil {
+		r.remove(entry)
+	}
+}
+
+func (r *mediaRuntime) remove(entry *list.Element) {
+	media := entry.Value.(cachedMedia)
+	r.used -= media.size
+	delete(r.cache, media.path)
+	r.order.Remove(entry)
 }
 
 func (r *mediaRuntime) packets(filePath string) ([][]byte, error) {
 	clean := filepath.Clean(filePath)
-	r.mu.RLock()
-	if packets, ok := r.cache[clean]; ok {
-		r.mu.RUnlock()
+	r.mu.Lock()
+	if entry := r.cache[clean]; entry != nil {
+		r.order.MoveToFront(entry)
+		packets := entry.Value.(cachedMedia).packets
+		r.mu.Unlock()
 		return packets, nil
 	}
-	r.mu.RUnlock()
+	generation := r.generation
+	r.mu.Unlock()
 
 	f, err := os.Open(clean)
 	if err != nil {
@@ -79,15 +84,25 @@ func (r *mediaRuntime) packets(filePath string) ([][]byte, error) {
 		return nil, fmt.Errorf("audio file contains no playable Opus packets")
 	}
 
-	r.mu.Lock()
-	// Preserve the first successfully parsed copy if multiple calls raced on
-	// the same cold asset.
-	if existing, ok := r.cache[clean]; ok {
-		packets = existing
-	} else {
-		r.cache[clean] = packets
+	// Account for packet slices, backing arrays and the cache entry itself.
+	size := 256 + len(clean) + cap(packets)*24
+	for _, packet := range packets {
+		size += cap(packet)
 	}
-	r.mu.Unlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if entry := r.cache[clean]; entry != nil {
+		r.order.MoveToFront(entry)
+		return entry.Value.(cachedMedia).packets, nil
+	}
+	if generation == r.generation && size <= r.budget {
+		for r.used+size > r.budget {
+			r.remove(r.order.Back())
+		}
+		r.cache[clean] = r.order.PushFront(cachedMedia{path: clean, packets: packets, size: size})
+		r.used += size
+	}
 	return packets, nil
 }
 

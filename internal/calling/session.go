@@ -237,9 +237,11 @@ func (m *Manager) HandleIncomingCall(account *models.WhatsAppAccount, contact *m
 		session.IVRFlow = m.getIVRFlowCached(*callLog.IVRFlowID)
 	}
 
-	m.mu.Lock()
-	m.sessions[session.ID] = session
-	m.mu.Unlock()
+	if !m.registerIncomingSession(session) {
+		callCancel()
+		m.log.Info("Ignoring duplicate incoming call connect event", "call_id", session.ID)
+		return
+	}
 
 	m.log.Info("Call session created",
 		"call_id", session.ID,
@@ -254,6 +256,18 @@ func (m *Manager) HandleIncomingCall(account *models.WhatsAppAccount, contact *m
 	m.safeGo("negotiateWebRTC", session.ID, func() {
 		m.negotiateWebRTC(session, account, sdpOffer, callerPhone)
 	})
+}
+
+// registerIncomingSession closes the race between the early duplicate check
+// and loading IVR configuration for two concurrent deliveries.
+func (m *Manager) registerIncomingSession(session *CallSession) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sessions[session.ID] != nil {
+		return false
+	}
+	m.sessions[session.ID] = session
+	return true
 }
 
 // HandleCallEvent processes a call lifecycle event (in_call, ended, etc.)

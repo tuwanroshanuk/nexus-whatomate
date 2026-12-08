@@ -62,6 +62,8 @@ type PiperTTS struct {
 	HTTPClient    *http.Client
 	SecretKey     string
 	mu            sync.RWMutex
+	localOnce     sync.Once
+	localSlot     chan struct{}
 }
 
 func (p *PiperTTS) modelDir() string {
@@ -492,11 +494,24 @@ func (p *PiperTTS) GenerateWithConfig(text string, config map[string]any) (strin
 	if fileExists(outPath) {
 		return filename, nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// Each Piper process loads a voice model. Serialize uncached synthesis so
+	// concurrent calls cannot load multiple models or share a temporary file.
+	p.localOnce.Do(func() { p.localSlot = make(chan struct{}, 1) })
+	select {
+	case p.localSlot <- struct{}{}:
+		defer func() { <-p.localSlot }()
+	case <-ctx.Done():
+		return "", fmt.Errorf("waiting for local TTS: %w", ctx.Err())
+	}
+	if fileExists(outPath) {
+		return filename, nil
+	}
 	if err := os.MkdirAll(p.AudioDir, 0755); err != nil {
 		return "", fmt.Errorf("failed to create audio directory: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
 	wavPath := outPath + ".tmp.wav"
 	defer func() { _ = os.Remove(wavPath) }()
 	piperCmd := exec.CommandContext(ctx, p.BinaryPath,

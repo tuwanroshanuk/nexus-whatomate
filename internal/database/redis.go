@@ -12,10 +12,13 @@ import (
 // NewRedis creates a new Redis client
 func NewRedis(cfg *config.RedisConfig) (*redis.Client, error) {
 	opts := &redis.Options{
-		Addr:     fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
-		Username: cfg.Username,
-		Password: cfg.Password,
-		DB:       cfg.DB,
+		Addr:                  fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
+		Username:              cfg.Username,
+		Password:              cfg.Password,
+		DB:                    cfg.DB,
+		PoolSize:              cfg.PoolSize,
+		MaxActiveConns:        cfg.PoolSize,
+		ContextTimeoutEnabled: true,
 	}
 
 	if cfg.TLS {
@@ -29,6 +32,7 @@ func NewRedis(cfg *config.RedisConfig) (*redis.Client, error) {
 	// Test connection
 	ctx := context.Background()
 	if err := client.Ping(ctx).Err(); err != nil {
+		_ = client.Close()
 		return nil, fmt.Errorf("failed to connect to redis: %w", err)
 	}
 

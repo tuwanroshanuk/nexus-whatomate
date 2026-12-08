@@ -360,7 +360,7 @@ func (m *Manager) createPeerConnectionWithAnswerDTLSRole(answerDTLSRole webrtc.D
 	if err != nil {
 		return nil, fmt.Errorf("resolve ICE servers: %w", err)
 	}
-	if m.config.RelayOnly && len(iceServers) == 0 {
+	if m.config.RelayOnly && !hasTURNServer(iceServers) {
 		return nil, fmt.Errorf("relay_only is enabled but no TURN server is configured")
 	}
 

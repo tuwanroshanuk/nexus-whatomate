@@ -25,8 +25,7 @@ services:
       - .env
     volumes:
       - ./uploads:/app/uploads:rw
-      # IVR/hold/ringback media is persistent and is pre-parsed into the
-      # resident Opus packet cache when the process starts.
+      # IVR/hold/ringback media is persistent and cached when first played.
       - ./audio:/app/audio:rw
       - ./config.toml:/app/config.toml:ro
     command: ["server", "-migrate", "-config", "/app/config.toml"]

@@ -101,10 +101,7 @@ ENV WHATOMATE_TTS__SETTINGS_PATH=/app/audio/.whatomate-tts-settings.json
 # Expose port
 EXPOSE 8080
 
-# Belt-and-braces: even if the orchestrator's own compose/service healthcheck
-# is ignored or overridden, the image itself reports unhealthy when the
-# server stops responding (deadlock, exhausted connection pool, wedged
-# goroutine) so IVR/calling doesn't stay silently down.
+# Default HTTP liveness probe. Dokploy checks dependency readiness at /ready.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
     CMD wget -qO- http://127.0.0.1:8080/health || exit 1
 
