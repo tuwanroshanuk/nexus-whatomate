@@ -188,8 +188,10 @@ export const accountsService = {
   list: () => api.get('/accounts')
 }
 
+export type ContactListView = 'all' | 'mine' | 'unassigned'
+
 export const contactsService = {
-  list: (params?: { search?: string; page?: number; limit?: number; tags?: string }) =>
+  list: (params?: { search?: string; page?: number; limit?: number; tags?: string; view?: ContactListView }) =>
     api.get('/contacts', { params }),
   get: (id: string) => api.get(`/contacts/${id}`),
   create: (data: any) => api.post('/contacts', data),
@@ -1303,7 +1305,7 @@ export const ivrFlowsService = {
   get: (id: string) => api.get<IVRFlow>(`/ivr-flows/${id}`),
   create: (data: { whatsapp_account: string; name: string; description?: string; is_call_start?: boolean; menu: IVRFlowData; welcome_audio_url?: string }) =>
     api.post<IVRFlow>('/ivr-flows', data),
-  update: (id: string, data: { name?: string; description?: string; is_active?: boolean; is_call_start?: boolean; is_outgoing_end?: boolean; menu?: IVRFlowData; welcome_audio_url?: string }) =>
+  update: (id: string, data: { whatsapp_account?: string; name?: string; description?: string; is_active?: boolean; is_call_start?: boolean; is_outgoing_end?: boolean; menu?: IVRFlowData; welcome_audio_url?: string }) =>
     api.put<IVRFlow>(`/ivr-flows/${id}`, data),
   delete: (id: string) => api.delete(`/ivr-flows/${id}`),
   testHTTP: (data: { url: string; method: string; headers?: Record<string, string>; body?: string; timeout_seconds?: number }) =>

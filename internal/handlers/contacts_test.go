@@ -1740,3 +1740,40 @@ func TestApp_AssignContact_AssignUserFromDifferentOrg(t *testing.T) {
 	// User from a different org should not be found
 	assert.Equal(t, fasthttp.StatusBadRequest, testutil.GetResponseStatusCode(req))
 }
+
+func TestApp_ListContacts_InboxViews(t *testing.T) {
+	app := &handlers.App{DB: testutil.SetupTestDB(t), Log: testutil.NopLogger()}
+	org := testutil.CreateTestOrganization(t, app.DB)
+	adminRole := testutil.CreateAdminRole(t, app.DB, org.ID)
+	user := testutil.CreateTestUser(t, app.DB, org.ID, testutil.WithRoleID(&adminRole.ID))
+	assigned := testutil.CreateTestContact(t, app.DB, org.ID)
+	unassigned := testutil.CreateTestContact(t, app.DB, org.ID)
+	testutil.CreateTestContact(t, app.DB, org.ID)
+
+	now := time.Now().UTC()
+	require.NoError(t, app.DB.Model(assigned).Update("assigned_user_id", user.ID).Error)
+	require.NoError(t, app.DB.Model(unassigned).Update("last_message_at", now).Error)
+	createTestMessage(t, app, org.ID, assigned.ID, models.DirectionIncoming, now)
+	createTestMessage(t, app, org.ID, unassigned.ID, models.DirectionIncoming, now)
+
+	for view, expected := range map[string]uuid.UUID{"mine": assigned.ID, "unassigned": unassigned.ID} {
+		t.Run(view, func(t *testing.T) {
+			req := testutil.NewGETRequest(t)
+			testutil.SetAuthContext(req, org.ID, user.ID)
+			testutil.SetQueryParam(req, "view", view)
+			require.NoError(t, app.ListContacts(req))
+			require.Equal(t, fasthttp.StatusOK, testutil.GetResponseStatusCode(req))
+			var resp struct {
+				Data struct {
+					Contacts []handlers.ContactResponse `json:"contacts"`
+					Total    int64                      `json:"total"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(testutil.GetResponseBody(req), &resp))
+			assert.Equal(t, int64(1), resp.Data.Total)
+			require.Len(t, resp.Data.Contacts, 1)
+			assert.Equal(t, expected, resp.Data.Contacts[0].ID)
+			assert.Equal(t, 1, resp.Data.Contacts[0].UnreadCount)
+		})
+	}
+}

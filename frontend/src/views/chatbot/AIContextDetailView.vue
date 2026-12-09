@@ -274,7 +274,7 @@ onMounted(async () => {
       <CardContent class="space-y-4">
         <p class="text-xs text-muted-foreground">{{ $t('aiContexts.apiConfigHint', 'Configure the external API to fetch dynamic context.') }}</p>
 
-        <div class="grid grid-cols-4 gap-4">
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <div class="col-span-1 space-y-1.5">
             <Label class="text-xs">{{ $t('aiContexts.method', 'Method') }}</Label>
             <Select v-model="form.api_method">

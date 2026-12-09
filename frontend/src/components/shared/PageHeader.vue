@@ -14,6 +14,7 @@ import type { Component } from 'vue'
 defineProps<{
   title: string
   description?: string
+  subtitle?: string
   icon?: Component
   iconGradient?: string
   backLink?: string
@@ -22,13 +23,13 @@ defineProps<{
 </script>
 
 <template>
-  <header class="border-b border-white/[0.08] light:border-gray-200 bg-[#0a0a0b]/95 light:bg-white/95 backdrop-blur">
-    <div class="flex h-16 items-center px-6">
-      <RouterLink v-if="backLink" :to="backLink">
-        <Button variant="ghost" size="icon" class="mr-3">
+  <header class="border-b border-border bg-card">
+    <div class="flex min-h-16 flex-wrap items-center gap-y-3 px-4 py-3 sm:px-6">
+      <Button v-if="backLink" as-child variant="ghost" size="icon" class="mr-3">
+        <RouterLink :to="backLink" :aria-label="$t('workspace.back')">
           <ArrowLeft class="h-5 w-5" />
-        </Button>
-      </RouterLink>
+        </RouterLink>
+      </Button>
       <div
         v-if="icon"
         class="h-8 w-8 rounded-lg flex items-center justify-center mr-3 shadow-lg"
@@ -36,8 +37,8 @@ defineProps<{
       >
         <component :is="icon" class="h-4 w-4 text-white" />
       </div>
-      <div class="flex-1">
-        <h1 class="text-xl font-semibold text-white light:text-gray-900">{{ title }}</h1>
+      <div class="min-w-[12rem] flex-1">
+        <h1 class="text-xl font-semibold tracking-tight text-foreground">{{ title }}</h1>
         <template v-if="breadcrumbs?.length">
           <Breadcrumb>
             <BreadcrumbList>
@@ -53,8 +54,8 @@ defineProps<{
             </BreadcrumbList>
           </Breadcrumb>
         </template>
-        <p v-else-if="description" class="text-sm text-white/50 light:text-gray-500">
-          {{ description }}
+        <p v-else-if="description || subtitle" class="text-sm text-muted-foreground">
+          {{ description || subtitle }}
         </p>
       </div>
       <slot name="actions" />

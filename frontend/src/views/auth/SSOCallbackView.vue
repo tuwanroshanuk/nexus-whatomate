@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CodaitBrand from '@/components/layout/CodaitBrand.vue'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -43,9 +44,10 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 to-gray-800 light:from-violet-50 light:to-violet-100 p-4">
+  <div class="flex min-h-svh items-center justify-center bg-background p-4">
     <Card class="w-full max-w-md">
       <CardHeader class="text-center">
+        <div class="mb-5 flex justify-center"><CodaitBrand /></div>
         <div class="flex justify-center mb-4">
           <div v-if="status === 'loading'" class="h-12 w-12 rounded-xl bg-primary/10 flex items-center justify-center">
             <Loader2 class="h-7 w-7 text-primary animate-spin" />

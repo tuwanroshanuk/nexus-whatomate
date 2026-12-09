@@ -9,7 +9,7 @@ const props = defineProps<{
 <template>
   <div
     :class="cn(
-      'rounded-xl border border-white/[0.06] bg-white/[0.02] text-card-foreground backdrop-blur-sm transition-colors duration-300 hover:border-white/[0.15] hover:bg-white/[0.04] light:bg-white light:border-gray-200 light:hover:border-gray-300',
+      'rounded-2xl border border-border bg-card text-card-foreground shadow-[var(--surface-shadow)]',
       props.class
     )"
   >

@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 import { contactsService } from '@/services/api'
 import { toast } from 'vue-sonner'
+import { i18n } from '@/i18n'
 import router from '@/router'
 
 // Notification / ringtone sound
@@ -640,15 +641,15 @@ class WebSocketService {
     const callingStore = useCallingStore()
     callingStore.handleCallEvent('call_incoming', payload)
 
-    const contactName = payload.caller_phone || 'Unknown'
+    const t = i18n.global.t
+    const contactName = payload.caller_phone || t('workspace.call.unknown')
     playNotificationSound()
-    toast.info('Incoming Call', {
-      description: `Call from ${contactName}`,
+    toast.info(t('workspace.call.incoming'), {
+      description: contactName,
       duration: 5000,
-      action: {
-        label: 'View',
-        onClick: () => router.push('/calling/logs')
-      }
+      action: useAuthStore().hasPermission('call_logs', 'read')
+        ? { label: t('nav.callLogs'), onClick: () => router.push('/calling/logs') }
+        : undefined
     })
   }
 
@@ -656,18 +657,14 @@ class WebSocketService {
     const callingStore = useCallingStore()
     callingStore.handleCallEvent('call_transfer_waiting', payload)
 
-    const contactName = payload.caller_phone || 'Unknown'
     playNotificationSound()
-    toast.info('Incoming Call Transfer', {
-      description: `Call from ${contactName} waiting for an agent`,
-      duration: 10000,
-      action: {
-        label: 'Accept',
-        onClick: () => {
-          router.push('/calling/transfers')
-        }
-      }
-    })
+    // The call panel presents the incoming transfer and its actions.
+    if (callingStore.isOnCall) {
+      const t = i18n.global.t
+      toast.info(t('callTransfers.incomingTransfer'), {
+        description: payload.caller_phone || t('workspace.call.unknown')
+      })
+    }
   }
 
   private handleCampaignStatsUpdate(payload: any) {

@@ -6,9 +6,9 @@ import { useAuthStore } from '@/stores/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
 import { toast } from 'vue-sonner'
-import { MessageSquare, Loader2 } from 'lucide-vue-next'
+import { Loader2 } from 'lucide-vue-next'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -21,7 +21,7 @@ const password = ref('')
 const confirmPassword = ref('')
 const isLoading = ref(false)
 
-const organizationId = computed(() => (route.query.org as string) || '')
+const organizationId = computed(() => typeof route.query.org === 'string' ? route.query.org.trim() : '')
 
 const handleRegister = async () => {
   if (!organizationId.value) {
@@ -65,99 +65,75 @@ const handleRegister = async () => {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 to-gray-800 light:from-violet-50 light:to-violet-100 p-4">
-    <Card class="w-full max-w-md">
-      <CardHeader class="space-y-1 text-center">
-        <div class="flex justify-center mb-4">
-          <div class="h-12 w-12 rounded-xl bg-primary flex items-center justify-center">
-            <MessageSquare class="h-7 w-7 text-primary-foreground" />
-          </div>
-        </div>
-        <CardTitle class="text-2xl font-bold">{{ $t('auth.createAccount') }}</CardTitle>
-        <CardDescription>
-          {{ $t('auth.createAccountDesc') }}
-        </CardDescription>
-      </CardHeader>
-
-      <!-- No org ID in URL — show invitation required message -->
-      <template v-if="!organizationId">
-        <CardContent>
-          <div class="text-center py-4">
-            <p class="text-sm text-muted-foreground">
-              {{ $t('auth.invitationRequired') }}
-            </p>
-          </div>
-        </CardContent>
-        <CardFooter class="flex flex-col space-y-4">
-          <RouterLink to="/login" class="w-full">
-            <Button variant="outline" class="w-full">
-              {{ $t('auth.signIn') }}
-            </Button>
-          </RouterLink>
-        </CardFooter>
-      </template>
-
-      <!-- Has org ID — show registration form -->
-      <form v-else @submit.prevent="handleRegister">
-        <CardContent class="space-y-4">
-          <div class="space-y-2">
-            <Label for="fullName">{{ $t('auth.fullName') }}</Label>
-            <Input
-              id="fullName"
-              v-model="fullName"
-              type="text"
-              :placeholder="$t('auth.fullNamePlaceholder')"
-              :disabled="isLoading"
-              autocomplete="name"
-            />
-          </div>
-          <div class="space-y-2">
-            <Label for="email">{{ $t('common.email') }}</Label>
-            <Input
-              id="email"
-              v-model="email"
-              type="email"
-              :placeholder="$t('auth.emailPlaceholder')"
-              :disabled="isLoading"
-              autocomplete="email"
-            />
-          </div>
-          <div class="space-y-2">
-            <Label for="password">{{ $t('auth.password') }}</Label>
-            <Input
-              id="password"
-              v-model="password"
-              type="password"
-              :placeholder="$t('auth.passwordMinLength')"
-              :disabled="isLoading"
-              autocomplete="new-password"
-            />
-          </div>
-          <div class="space-y-2">
-            <Label for="confirmPassword">{{ $t('auth.confirmPassword') }}</Label>
-            <Input
-              id="confirmPassword"
-              v-model="confirmPassword"
-              type="password"
-              :placeholder="$t('auth.confirmPasswordPlaceholder')"
-              :disabled="isLoading"
-              autocomplete="new-password"
-            />
-          </div>
-        </CardContent>
-        <CardFooter class="flex flex-col space-y-4">
-          <Button type="submit" class="w-full" :disabled="isLoading">
-            <Loader2 v-if="isLoading" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('auth.createAccountBtn') }}
-          </Button>
-          <p class="text-sm text-center text-muted-foreground">
-            {{ $t('auth.alreadyHaveAccount') }}
-            <RouterLink to="/login" class="text-primary hover:underline">
-              {{ $t('auth.signIn') }}
-            </RouterLink>
-          </p>
-        </CardFooter>
-      </form>
-    </Card>
-  </div>
+  <AuthLayout heading-id="register-heading" panel-label="Codait One">
+    <h1 id="register-heading" class="text-[2rem] font-semibold tracking-tight">
+      {{ $t(organizationId ? 'auth.createAccount' : 'auth.codaitLogin.invitationTitle') }}
+    </h1>
+    <p class="mt-2 text-muted-foreground">
+      {{ $t(organizationId ? 'auth.createAccountDesc' : 'auth.invitationRequired') }}
+    </p>
+    <form v-if="organizationId" class="mt-8 space-y-4 text-start" @submit.prevent="handleRegister">
+      <div class="space-y-2">
+        <Label for="fullName">{{ $t('auth.fullName') }}</Label>
+        <Input
+          id="fullName"
+          v-model="fullName"
+          type="text"
+          :placeholder="$t('auth.fullNamePlaceholder')"
+          required
+          :disabled="isLoading"
+          autocomplete="name"
+        />
+      </div>
+      <div class="space-y-2">
+        <Label for="email">{{ $t('common.email') }}</Label>
+        <Input
+          id="email"
+          v-model="email"
+          type="email"
+          :placeholder="$t('auth.emailPlaceholder')"
+          required
+          :disabled="isLoading"
+          autocomplete="email"
+        />
+      </div>
+      <div class="space-y-2">
+        <Label for="password">{{ $t('auth.password') }}</Label>
+        <Input
+          id="password"
+          v-model="password"
+          type="password"
+          :placeholder="$t('auth.passwordMinLength')"
+          required
+          :disabled="isLoading"
+          autocomplete="new-password"
+        />
+      </div>
+      <div class="space-y-2">
+        <Label for="confirmPassword">{{ $t('auth.confirmPassword') }}</Label>
+        <Input
+          id="confirmPassword"
+          v-model="confirmPassword"
+          type="password"
+          :placeholder="$t('auth.confirmPasswordPlaceholder')"
+          required
+          :disabled="isLoading"
+          autocomplete="new-password"
+        />
+      </div>
+      <Button type="submit" class="w-full" :disabled="isLoading">
+        <Loader2 v-if="isLoading" class="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+        {{ $t('auth.createAccountBtn') }}
+      </Button>
+    </form>
+    <Button as-child variant="outline" class="mt-5 w-full">
+      <RouterLink to="/login">{{ $t('auth.signIn') }}</RouterLink>
+    </Button>
+    <template #panel>
+      <p class="mb-16 text-[clamp(2rem,4.5vw,4.5rem)] leading-[1.08] tracking-tight">
+        {{ $t('auth.codaitLogin.oneWorkspace') }}<br />
+        {{ $t('auth.codaitLogin.wholeTeam') }}
+      </p>
+    </template>
+  </AuthLayout>
 </template>

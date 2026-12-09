@@ -2,6 +2,8 @@
 import { ref, onMounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { GridLayout, GridItem } from 'grid-layout-plus'
+import DashboardOverview from './DashboardOverview.vue'
+import { useMediaQuery } from '@vueuse/core'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
@@ -45,7 +47,6 @@ import {
   TrendingDown,
   Minus,
   Clock,
-  LayoutDashboard,
   Plus,
   Pencil,
   Trash2,
@@ -87,6 +88,7 @@ const widgets = ref<DashboardWidget[]>([])
 const widgetData = ref<Record<string, WidgetData>>({})
 
 const isLoading = ref(true)
+const canArrangeWidgets = useMediaQuery('(min-width: 1024px)')
 const isWidgetDataLoading = ref(false)
 
 // Widget builder state
@@ -529,7 +531,19 @@ const fetchDashboardData = async () => {
   }
 }
 
+const overviewRange = ref(dateRange.value)
+
+watch(selectedRange, range => {
+  if (range !== 'custom') overviewRange.value = dateRange.value
+})
+
+watch(canArrangeWidgets, desktop => {
+  if (!desktop) isDragMode.value = false
+})
+
 const applyCustomRange = () => {
+  if (!customDateRange.value.start || !customDateRange.value.end) return
+  overviewRange.value = dateRange.value
   applyCustomRangeBase()
   fetchWidgetData()
 }
@@ -702,54 +716,55 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex flex-col h-full bg-[#0a0a0b] light:bg-gray-50">
-    <!-- Header -->
-    <header class="border-b border-white/[0.08] light:border-gray-200 bg-[#0a0a0b]/95 light:bg-white/95 backdrop-blur">
-      <div class="flex h-16 items-center px-6">
-        <div class="h-8 w-8 rounded-lg bg-gradient-to-br from-pink-500 to-pink-600 flex items-center justify-center mr-3 shadow-lg shadow-pink-500/20">
-          <LayoutDashboard class="h-4 w-4 text-white" />
-        </div>
-        <div class="flex-1">
-          <h1 class="text-xl font-semibold text-white light:text-gray-900">{{ $t('dashboard.title') }}</h1>
-          <p class="text-sm text-white/50 light:text-gray-500">{{ $t('dashboard.subtitle') }}</p>
-        </div>
+  <div class="flex h-full min-h-0 flex-col bg-background">
+    <ScrollArea class="min-h-0 flex-1" orientation="vertical">
+      <div class="dashboard-content">
+        <header class="dashboard-header">
+          <div>
+            <h1 class="text-3xl font-bold tracking-tight">{{ $t('dashboard.title') }}</h1>
+            <p class="mt-1 text-muted-foreground">
+              {{ authStore.user?.organization_name
+                ? $t('workspace.overview.subtitle', { organization: authStore.user.organization_name })
+                : $t('dashboard.subtitle') }}
+            </p>
+          </div>
+          <!-- Time Range Filter -->
+          <div class="flex flex-wrap items-center gap-2">
+            <Button v-if="canCreateWidget" variant="outline" size="sm" @click="openAddWidgetDialog" class="border-input bg-card text-foreground hover:bg-accent">
+              <Plus class="h-4 w-4 mr-2" />
+              {{ $t('dashboard.addWidget') }}
+            </Button>
 
-        <!-- Time Range Filter -->
-        <div class="flex items-center gap-2">
-          <Button v-if="canCreateWidget" variant="outline" size="sm" @click="openAddWidgetDialog" class="bg-white/[0.04] border-white/[0.1] text-white/70 hover:bg-white/[0.08] hover:text-white light:bg-white light:border-gray-200 light:text-gray-700">
-            <Plus class="h-4 w-4 mr-2" />
-            {{ $t('dashboard.addWidget') }}
-          </Button>
+            <Button
+              v-if="canArrangeWidgets && canEditWidget && widgets.length > 1"
+              variant="outline"
+              size="sm"
+              @click="isDragMode = !isDragMode"
+              :class="[
+                isDragMode
+                  ? 'bg-pink-500/20 border-pink-500/40 text-pink-400 hover:bg-pink-500/30 hover:text-pink-300'
+                  : 'border-input bg-card text-foreground hover:bg-accent'
+              ]"
+            >
+              <GripVertical class="h-4 w-4 mr-2" />
+              {{ isDragMode ? $t('common.done') : $t('dashboard.editLayout') }}
+            </Button>
 
-          <Button
-            v-if="canEditWidget && widgets.length > 1"
-            variant="outline"
-            size="sm"
-            @click="isDragMode = !isDragMode"
-            :class="[
-              isDragMode
-                ? 'bg-pink-500/20 border-pink-500/40 text-pink-400 hover:bg-pink-500/30 hover:text-pink-300'
-                : 'bg-white/[0.04] border-white/[0.1] text-white/70 hover:bg-white/[0.08] hover:text-white light:bg-white light:border-gray-200 light:text-gray-700'
-            ]"
-          >
-            <GripVertical class="h-4 w-4 mr-2" />
-            {{ isDragMode ? $t('common.done') : $t('dashboard.editLayout') }}
-          </Button>
+            <DateRangePicker
+              v-model:selected-range="selectedRange"
+              v-model:custom-date-range="customDateRange"
+              v-model:is-date-picker-open="isDatePickerOpen"
+              :format-date-range-display="formatDateRangeDisplay"
+              @apply-custom="applyCustomRange"
+            />
+          </div>
+        </header>
 
-          <DateRangePicker
-            v-model:selected-range="selectedRange"
-            v-model:custom-date-range="customDateRange"
-            v-model:is-date-picker-open="isDatePickerOpen"
-            :format-date-range-display="formatDateRangeDisplay"
-            @apply-custom="applyCustomRange"
-          />
-        </div>
-      </div>
-    </header>
+        <DashboardOverview :from="overviewRange.from" :to="overviewRange.to" />
+        <h2 v-if="!isLoading && gridLayout.length" class="mt-8 mb-4 text-lg font-semibold tracking-tight">
+          {{ $t('workspace.overview.widgets') }}
+        </h2>
 
-    <!-- Content -->
-    <ScrollArea class="flex-1">
-      <div class="p-6 space-y-6">
         <!-- Loading Skeleton -->
         <div v-if="isLoading" class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <div v-for="i in 4" :key="i" class="rounded-xl border border-white/[0.08] bg-white/[0.02] p-6 light:bg-white light:border-gray-200">
@@ -767,12 +782,13 @@ onMounted(() => {
         <!-- Widget Grid Layout -->
         <GridLayout
           v-if="!isLoading && gridLayout.length > 0"
+          class="dashboard-widget-grid"
           :layout="gridLayout"
           :col-num="GRID_COLS"
           :row-height="GRID_ROW_HEIGHT"
           :margin="GRID_MARGIN"
-          :is-draggable="isDragMode"
-          :is-resizable="isDragMode"
+          :is-draggable="isDragMode && canArrangeWidgets"
+          :is-resizable="isDragMode && canArrangeWidgets"
           :vertical-compact="true"
           :use-css-transforms="true"
           @layout-updated="onLayoutUpdate"
@@ -792,7 +808,7 @@ onMounted(() => {
             <!-- Number widget card -->
             <div
               v-if="getWidgetById(item.i) && isNumberWidget(getWidgetById(item.i)!)"
-              class="group relative h-full card-depth rounded-xl border border-white/[0.08] bg-white/[0.04] p-6 light:bg-white light:border-gray-200 hover:bg-white/[0.06] light:hover:bg-gray-50 transition-colors overflow-hidden"
+              class="group relative h-full rounded-2xl border border-border bg-card p-5 shadow-[var(--surface-shadow)] overflow-hidden"
             >
               <!-- Gradient accent bar -->
               <div :class="['absolute top-0 inset-x-0 h-0.5', getWidgetColor(getWidgetById(item.i)!.color).gradient]" />
@@ -810,7 +826,7 @@ onMounted(() => {
                 </div>
                 <div class="flex items-center gap-2">
                   <!-- Actions - hidden in drag mode -->
-                  <div v-if="!isDragMode && (canEditWidget || canDeleteWidget)" class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div v-if="!isDragMode && (canEditWidget || canDeleteWidget)" class="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 transition-opacity">
                     <Button
                       v-if="canEditWidget"
                       variant="ghost"
@@ -869,7 +885,7 @@ onMounted(() => {
             <!-- Chart widget card -->
             <div
               v-else-if="getWidgetById(item.i) && isChartWidget(getWidgetById(item.i)!)"
-              class="group relative h-full flex flex-col card-depth rounded-xl border border-white/[0.08] bg-white/[0.04] p-6 light:bg-white light:border-gray-200 hover:bg-white/[0.06] light:hover:bg-gray-50 transition-colors overflow-hidden"
+              class="group relative h-full flex flex-col rounded-2xl border border-border bg-card p-5 shadow-[var(--surface-shadow)] overflow-hidden"
             >
               <!-- Drag handle indicator -->
               <div v-if="isDragMode" class="widget-drag-handle absolute top-2 left-2 text-white/20 light:text-gray-300 cursor-grab active:cursor-grabbing z-10">
@@ -882,7 +898,7 @@ onMounted(() => {
                   <p v-if="getWidgetById(item.i)!.description" class="text-xs text-white/30 light:text-gray-400 mt-0.5">{{ getWidgetById(item.i)!.description }}</p>
                 </div>
                 <div class="flex items-center gap-2">
-                  <div v-if="!isDragMode && (canEditWidget || canDeleteWidget)" class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div v-if="!isDragMode && (canEditWidget || canDeleteWidget)" class="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 transition-opacity">
                     <Button
                       v-if="canEditWidget"
                       variant="ghost"
@@ -929,7 +945,7 @@ onMounted(() => {
             <!-- Table widget card -->
             <div
               v-else-if="getWidgetById(item.i) && isTableWidget(getWidgetById(item.i)!)"
-              class="group relative h-full flex flex-col card-depth rounded-xl border border-white/[0.08] bg-white/[0.04] light:bg-white light:border-gray-200 hover:bg-white/[0.06] light:hover:bg-gray-50 transition-colors overflow-hidden"
+              class="group relative h-full flex flex-col rounded-2xl border border-border bg-card shadow-[var(--surface-shadow)] overflow-hidden"
             >
               <!-- Drag handle -->
               <div v-if="isDragMode" class="widget-drag-handle absolute top-2 left-2 text-white/20 light:text-gray-300 cursor-grab active:cursor-grabbing z-10">
@@ -942,7 +958,7 @@ onMounted(() => {
                   <p v-if="getWidgetById(item.i)!.description" class="text-xs text-white/30 light:text-gray-400 mt-0.5">{{ getWidgetById(item.i)!.description }}</p>
                 </div>
                 <div class="flex items-center gap-2">
-                  <div v-if="!isDragMode && (canEditWidget || canDeleteWidget)" class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div v-if="!isDragMode && (canEditWidget || canDeleteWidget)" class="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 transition-opacity">
                     <Button v-if="canEditWidget" variant="ghost" size="icon" class="h-6 w-6 text-white/20 hover:text-white hover:bg-white/[0.1] light:text-gray-300 light:hover:text-gray-700 light:hover:bg-gray-100" @click.stop="openEditWidgetDialog(getWidgetById(item.i)!)" :title="$t('dashboard.editWidgetTooltip')">
                       <Pencil class="h-3 w-3" />
                     </Button>
@@ -961,7 +977,7 @@ onMounted(() => {
                 <template v-else-if="getWidgetById(item.i)!.group_by_field && widgetData[item.i]?.data_points?.length">
                   <table class="w-full">
                     <thead>
-                      <tr class="border-b border-white/[0.08] light:border-gray-200">
+                      <tr class="border-b border-border">
                         <th class="text-left py-2 text-xs font-medium text-white/40 light:text-gray-500 uppercase">{{ getWidgetById(item.i)!.group_by_field }}</th>
                         <th class="text-right py-2 text-xs font-medium text-white/40 light:text-gray-500 uppercase">{{ $t('dashboard.count') }}</th>
                       </tr>
@@ -1037,7 +1053,7 @@ onMounted(() => {
             <!-- Shortcuts widget card -->
             <div
               v-else-if="getWidgetById(item.i) && isShortcutsWidget(getWidgetById(item.i)!)"
-              class="group relative h-full flex flex-col card-depth rounded-xl border border-white/[0.08] bg-white/[0.04] light:bg-white light:border-gray-200 hover:bg-white/[0.06] light:hover:bg-gray-50 transition-colors overflow-hidden"
+              class="group relative h-full flex flex-col rounded-2xl border border-border bg-card shadow-[var(--surface-shadow)] overflow-hidden"
             >
               <!-- Drag handle -->
               <div v-if="isDragMode" class="widget-drag-handle absolute top-2 left-2 text-white/20 light:text-gray-300 cursor-grab active:cursor-grabbing z-10">
@@ -1050,7 +1066,7 @@ onMounted(() => {
                   <p v-if="getWidgetById(item.i)!.description" class="text-xs text-white/30 light:text-gray-400 mt-0.5">{{ getWidgetById(item.i)!.description }}</p>
                 </div>
                 <div class="flex items-center gap-2">
-                  <div v-if="!isDragMode && (canEditWidget || canDeleteWidget)" class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div v-if="!isDragMode && (canEditWidget || canDeleteWidget)" class="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 transition-opacity">
                     <Button v-if="canEditWidget" variant="ghost" size="icon" class="h-6 w-6 text-white/20 hover:text-white hover:bg-white/[0.1] light:text-gray-300 light:hover:text-gray-700 light:hover:bg-gray-100" @click.stop="openEditWidgetDialog(getWidgetById(item.i)!)" :title="$t('dashboard.editWidgetTooltip')">
                       <Pencil class="h-3 w-3" />
                     </Button>
@@ -1063,21 +1079,16 @@ onMounted(() => {
 
               <div class="flex-1 min-h-0 overflow-y-auto px-6 pb-6">
                 <div :class="['grid gap-3 pt-1', item.w >= 8 ? 'grid-cols-3' : 'grid-cols-2']">
-                  <template v-for="(key, shortcutIndex) in (getWidgetById(item.i)!.config?.shortcuts || [])" :key="key">
+                  <template v-for="key in (getWidgetById(item.i)!.config?.shortcuts || [])" :key="key">
                     <RouterLink
                       v-if="SHORTCUT_REGISTRY[key as keyof typeof SHORTCUT_REGISTRY]"
                       :to="SHORTCUT_REGISTRY[key as keyof typeof SHORTCUT_REGISTRY].to"
-                      :class="[
-                        'card-interactive flex min-h-36 flex-col items-start justify-end p-5 rounded-[24px] border-0',
-                        shortcutIndex % 4 === 0 ? 'bg-[#123dff] text-white' :
-                        shortcutIndex % 4 === 1 ? 'bg-[#ffc9f5] text-gray-950' :
-                        shortcutIndex % 4 === 2 ? 'bg-[#d6f5ff] text-gray-950' : 'bg-[#ffdf75] text-gray-950'
-                      ]"
+                      class="card-interactive flex min-h-28 flex-col items-start justify-end rounded-xl border border-border bg-muted p-3 text-foreground"
                     >
                       <div class="mb-auto flex h-10 w-10 items-center justify-center rounded-full bg-white/20">
                         <component :is="SHORTCUT_REGISTRY[key as keyof typeof SHORTCUT_REGISTRY].icon" class="h-5 w-5" />
                       </div>
-                      <span class="text-lg font-medium">{{ SHORTCUT_REGISTRY[key as keyof typeof SHORTCUT_REGISTRY].label }}</span>
+                      <span class="break-words text-sm font-medium">{{ SHORTCUT_REGISTRY[key as keyof typeof SHORTCUT_REGISTRY].label }}</span>
                     </RouterLink>
                   </template>
                 </div>
@@ -1091,7 +1102,7 @@ onMounted(() => {
 
     <!-- Widget Dialog -->
     <Dialog v-model:open="isWidgetDialogOpen">
-      <DialogContent class="sm:max-w-[500px] bg-[#141414] border-white/[0.08] text-white light:bg-white light:border-gray-200 light:text-gray-900">
+      <DialogContent class="sm:max-w-[500px] bg-popover border-border text-popover-foreground">
         <DialogHeader>
           <DialogTitle>{{ isEditMode ? $t('dashboard.editWidget') : $t('dashboard.createWidget') }}</DialogTitle>
           <DialogDescription class="text-white/50 light:text-gray-500">
@@ -1106,7 +1117,7 @@ onMounted(() => {
             <Input
               v-model="widgetForm.name"
               :placeholder="$t('dashboard.widgetNamePlaceholder')"
-              class="bg-white/[0.04] border-white/[0.1] text-white placeholder:text-white/30 light:bg-white light:border-gray-300 light:text-gray-900"
+              class="bg-card border-input text-foreground placeholder:text-muted-foreground"
             />
           </div>
 
@@ -1116,7 +1127,7 @@ onMounted(() => {
             <Textarea
               v-model="widgetForm.description"
               :placeholder="$t('dashboard.widgetDescriptionPlaceholder')"
-              class="bg-white/[0.04] border-white/[0.1] text-white placeholder:text-white/30 light:bg-white light:border-gray-300 light:text-gray-900"
+              class="bg-card border-input text-foreground placeholder:text-muted-foreground"
               :rows="2"
             />
           </div>
@@ -1125,15 +1136,15 @@ onMounted(() => {
           <div v-if="widgetForm.display_type !== 'shortcuts'" class="space-y-2">
             <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.dataSource') }} *</Label>
             <Select :model-value="widgetForm.data_source" @update:model-value="(val) => widgetForm.data_source = String(val)">
-              <SelectTrigger class="bg-white/[0.04] border-white/[0.1] text-white light:bg-white light:border-gray-300 light:text-gray-900">
+              <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectDataSource')" />
               </SelectTrigger>
-              <SelectContent class="bg-[#1a1a1a] border-white/[0.08] light:bg-white light:border-gray-200">
+              <SelectContent class="bg-popover border-border">
                 <SelectItem
                   v-for="source in dataSources"
                   :key="source.name"
                   :value="source.name"
-                  class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100"
+                  class="text-foreground focus:bg-accent focus:text-accent-foreground"
                 >
                   {{ source.label }}
                 </SelectItem>
@@ -1145,13 +1156,13 @@ onMounted(() => {
           <div v-if="widgetForm.display_type !== 'shortcuts' && widgetForm.display_type !== 'table'" class="space-y-2">
             <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.metric') }}</Label>
             <Select :model-value="widgetForm.metric" @update:model-value="(val) => widgetForm.metric = String(val)">
-              <SelectTrigger class="bg-white/[0.04] border-white/[0.1] text-white light:bg-white light:border-gray-300 light:text-gray-900">
+              <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectMetric')" />
               </SelectTrigger>
-              <SelectContent class="bg-[#1a1a1a] border-white/[0.08] light:bg-white light:border-gray-200">
-                <SelectItem value="count" class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100">{{ $t('dashboard.metricCount') }}</SelectItem>
-                <SelectItem value="sum" class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100">{{ $t('dashboard.metricSum') }}</SelectItem>
-                <SelectItem value="avg" class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100">{{ $t('dashboard.metricAverage') }}</SelectItem>
+              <SelectContent class="bg-popover border-border">
+                <SelectItem value="count" class="text-foreground focus:bg-accent focus:text-accent-foreground">{{ $t('dashboard.metricCount') }}</SelectItem>
+                <SelectItem value="sum" class="text-foreground focus:bg-accent focus:text-accent-foreground">{{ $t('dashboard.metricSum') }}</SelectItem>
+                <SelectItem value="avg" class="text-foreground focus:bg-accent focus:text-accent-foreground">{{ $t('dashboard.metricAverage') }}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1160,14 +1171,14 @@ onMounted(() => {
           <div class="space-y-2">
             <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.displayType') }}</Label>
             <Select :model-value="widgetForm.display_type" @update:model-value="(val) => widgetForm.display_type = String(val)">
-              <SelectTrigger class="bg-white/[0.04] border-white/[0.1] text-white light:bg-white light:border-gray-300 light:text-gray-900">
+              <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectDisplayType')" />
               </SelectTrigger>
-              <SelectContent class="bg-[#1a1a1a] border-white/[0.08] light:bg-white light:border-gray-200">
-                <SelectItem value="number" class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100">{{ $t('dashboard.displayNumber') }}</SelectItem>
-                <SelectItem value="chart" class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100">{{ $t('dashboard.displayChart') }}</SelectItem>
-                <SelectItem value="table" class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100">{{ $t('dashboard.displayTable') }}</SelectItem>
-                <SelectItem value="shortcuts" class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100">{{ $t('dashboard.displayShortcuts') }}</SelectItem>
+              <SelectContent class="bg-popover border-border">
+                <SelectItem value="number" class="text-foreground focus:bg-accent focus:text-accent-foreground">{{ $t('dashboard.displayNumber') }}</SelectItem>
+                <SelectItem value="chart" class="text-foreground focus:bg-accent focus:text-accent-foreground">{{ $t('dashboard.displayChart') }}</SelectItem>
+                <SelectItem value="table" class="text-foreground focus:bg-accent focus:text-accent-foreground">{{ $t('dashboard.displayTable') }}</SelectItem>
+                <SelectItem value="shortcuts" class="text-foreground focus:bg-accent focus:text-accent-foreground">{{ $t('dashboard.displayShortcuts') }}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1176,15 +1187,15 @@ onMounted(() => {
           <div v-if="widgetForm.display_type === 'chart'" class="space-y-2">
             <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.chartType') }}</Label>
             <Select :model-value="widgetForm.chart_type" @update:model-value="(val) => widgetForm.chart_type = String(val)">
-              <SelectTrigger class="bg-white/[0.04] border-white/[0.1] text-white light:bg-white light:border-gray-300 light:text-gray-900">
+              <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectChartType')" />
               </SelectTrigger>
-              <SelectContent class="bg-[#1a1a1a] border-white/[0.08] light:bg-white light:border-gray-200">
+              <SelectContent class="bg-popover border-border">
                 <SelectItem
                   v-for="ct in chartTypeOptions"
                   :key="ct.value"
                   :value="ct.value"
-                  class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100"
+                  class="text-foreground focus:bg-accent focus:text-accent-foreground"
                 >
                   {{ ct.label }}
                 </SelectItem>
@@ -1196,13 +1207,13 @@ onMounted(() => {
           <div v-if="(widgetForm.display_type === 'chart' || widgetForm.display_type === 'table') && widgetForm.data_source" class="space-y-2">
             <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.groupBy') }}</Label>
             <Select :model-value="widgetForm.group_by_field || 'none'" @update:model-value="(val) => widgetForm.group_by_field = val === 'none' ? '' : String(val)">
-              <SelectTrigger class="bg-white/[0.04] border-white/[0.1] text-white light:bg-white light:border-gray-300 light:text-gray-900">
+              <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.noneTimeSeries')" />
               </SelectTrigger>
-              <SelectContent class="bg-[#1a1a1a] border-white/[0.08] light:bg-white light:border-gray-200">
+              <SelectContent class="bg-popover border-border">
                 <SelectItem
                   value="none"
-                  class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100"
+                  class="text-foreground focus:bg-accent focus:text-accent-foreground"
                 >
                   {{ $t('dashboard.noneTimeSeries') }}
                 </SelectItem>
@@ -1210,7 +1221,7 @@ onMounted(() => {
                   v-for="field in availableFields"
                   :key="field"
                   :value="field"
-                  class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100"
+                  class="text-foreground focus:bg-accent focus:text-accent-foreground"
                 >
                   {{ field }}
                 </SelectItem>
@@ -1261,12 +1272,12 @@ onMounted(() => {
                   <SelectTrigger class="w-full bg-white/[0.04] border-white/[0.1] text-white text-sm light:bg-white light:border-gray-300 light:text-gray-900">
                     <SelectValue :placeholder="$t('dashboard.field')" />
                   </SelectTrigger>
-                  <SelectContent class="bg-[#1a1a1a] border-white/[0.08] light:bg-white light:border-gray-200">
+                  <SelectContent class="bg-popover border-border">
                     <SelectItem
                       v-for="field in availableFields"
                       :key="field"
                       :value="field"
-                      class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100"
+                      class="text-foreground focus:bg-accent focus:text-accent-foreground"
                     >
                       {{ field }}
                     </SelectItem>
@@ -1278,12 +1289,12 @@ onMounted(() => {
                   <SelectTrigger class="w-full bg-white/[0.04] border-white/[0.1] text-white text-sm light:bg-white light:border-gray-300 light:text-gray-900">
                     <SelectValue :placeholder="$t('dashboard.operator')" />
                   </SelectTrigger>
-                  <SelectContent class="bg-[#1a1a1a] border-white/[0.08] light:bg-white light:border-gray-200">
+                  <SelectContent class="bg-popover border-border">
                     <SelectItem
                       v-for="op in operators"
                       :key="op.value"
                       :value="op.value"
-                      class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100"
+                      class="text-foreground focus:bg-accent focus:text-accent-foreground"
                     >
                       {{ op.label }}
                     </SelectItem>
@@ -1305,15 +1316,15 @@ onMounted(() => {
           <div v-if="widgetForm.display_type !== 'shortcuts' && widgetForm.display_type !== 'table'" class="space-y-2">
             <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.color') }}</Label>
             <Select :model-value="widgetForm.color" @update:model-value="(val) => widgetForm.color = String(val)">
-              <SelectTrigger class="bg-white/[0.04] border-white/[0.1] text-white light:bg-white light:border-gray-300 light:text-gray-900">
+              <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectColor')" />
               </SelectTrigger>
-              <SelectContent class="bg-[#1a1a1a] border-white/[0.08] light:bg-white light:border-gray-200">
+              <SelectContent class="bg-popover border-border">
                 <SelectItem
                   v-for="color in colorOptions"
                   :key="color.value"
                   :value="color.value"
-                  class="text-white/70 focus:bg-white/[0.08] focus:text-white light:text-gray-700 light:focus:bg-gray-100"
+                  class="text-foreground focus:bg-accent focus:text-accent-foreground"
                 >
                   <span class="flex items-center gap-2">
                     <span :class="['inline-block w-3 h-3 rounded-full', color.bg]"></span>
@@ -1371,6 +1382,37 @@ onMounted(() => {
 </template>
 
 <style>
+.dashboard-content {
+  max-width: 1680px;
+  margin-inline: auto;
+  padding: clamp(18px, 3vw, 46px);
+}
+.dashboard-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 26px;
+}
+
+@media (max-width: 1023px) {
+  .dashboard-widget-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 12px;
+    height: auto !important;
+  }
+  .dashboard-widget-grid > .vue-grid-item {
+    position: relative !important;
+    width: auto !important;
+    max-width: 100%;
+    min-width: 0;
+    transform: none !important;
+    inset: auto !important;
+  }
+}
+
 /* Grid layout placeholder styling */
 .vue-grid-item.vue-grid-placeholder {
   background: transparent !important;

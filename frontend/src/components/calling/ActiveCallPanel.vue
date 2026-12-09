@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCallingStore } from '@/stores/calling'
 import { callTransfersService } from '@/services/api'
 import { Button } from '@/components/ui/button'
-import { Phone, PhoneOff, PhoneIncoming, Mic, MicOff, ArrowRightLeft, Pause, Play } from 'lucide-vue-next'
+import { Phone, PhoneOff, PhoneIncoming, Mic, MicOff, ArrowRightLeft, Pause, Play, Loader2 } from 'lucide-vue-next'
 import CallTransferPicker from '@/components/calling/CallTransferPicker.vue'
 import { toast } from 'vue-sonner'
 
@@ -13,6 +13,7 @@ const store = useCallingStore()
 const acceptingId = ref<string | null>(null)
 const decliningId = ref<string | null>(null)
 const showTransferPicker = ref(false)
+watch(() => store.isOnCall, isOnCall => { if (!isOnCall) showTransferPicker.value = false })
 
 const formattedDuration = computed(() => {
   const m = Math.floor(store.callDuration / 60)
@@ -22,17 +23,17 @@ const formattedDuration = computed(() => {
 
 const displayName = computed(() => {
   if (store.isOutgoingCall) {
-    return store.outgoingContactName || store.outgoingContactPhone || 'Unknown'
+    return store.outgoingContactName || store.outgoingContactPhone || t('workspace.call.unknown')
   }
   if (store.activeTransfer) {
-    return store.activeTransfer.contact?.profile_name || store.activeTransfer.caller_phone || 'Unknown'
+    return store.activeTransfer.contact?.profile_name || store.activeTransfer.caller_phone || t('workspace.call.unknown')
   }
   // Show first waiting transfer if not on call yet
   if (store.waitingTransfers.length > 0) {
-    const t = store.waitingTransfers[0]
-    return t.contact?.profile_name || t.caller_phone || 'Unknown'
+    const transfer = store.waitingTransfers[0]
+    return transfer.contact?.profile_name || transfer.caller_phone || t('workspace.call.unknown')
   }
-  return 'Unknown'
+  return t('workspace.call.unknown')
 })
 
 const statusText = computed(() => {
@@ -84,12 +85,10 @@ async function handleDecline(id: string) {
     // this agent as tried and advances the same IVR/team transfer to the next
     // eligible member without terminating the caller's WhatsApp leg.
     store.waitingTransfers = store.waitingTransfers.filter(transfer => transfer.id !== id)
-    toast.success('Call declined', {
-      description: 'Routing to the next available team member.'
-    })
+    toast.success(t('workspace.call.declined'), { description: t('workspace.call.routing') })
   } catch (err: any) {
     const serverMsg = err.response?.data?.error?.message || err.response?.data?.message || err.message || ''
-    toast.error('Unable to decline call', { description: serverMsg })
+    toast.error(t('workspace.call.declineFailed'), { description: serverMsg })
   } finally {
     decliningId.value = null
   }
@@ -98,110 +97,106 @@ async function handleDecline(id: string) {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="showPanel"
-      class="fixed bottom-6 right-6 z-50 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-4 min-w-[260px]"
-    >
-      <!-- Caller info -->
-      <div class="flex items-center gap-3 mb-3">
-        <div class="w-8 h-8 rounded-full flex items-center justify-center"
-          :class="store.isOnCall ? 'bg-pink-600/20' : 'bg-pink-600/20'"
-        >
-          <PhoneIncoming v-if="!store.isOnCall && firstWaiting" class="h-4 w-4 text-pink-400 animate-pulse" />
-          <Phone v-else class="h-4 w-4 text-pink-400" />
+    <Transition name="call-panel">
+      <section v-if="showPanel" class="call-panel" :aria-label="statusText">
+        <div class="call-panel-summary">
+          <div class="call-panel-icon" :class="{ 'call-panel-ringing': !store.isOnCall }">
+            <Phone v-if="store.isOnCall" class="size-5" aria-hidden="true" />
+            <PhoneIncoming v-else class="size-5" aria-hidden="true" />
+          </div>
+          <div class="min-w-0 flex-1" aria-live="polite">
+            <p class="text-xs font-semibold text-muted-foreground">{{ statusText }}</p>
+            <h2 class="truncate text-lg font-semibold tracking-tight">{{ displayName }}</h2>
+          </div>
+          <span v-if="store.isOnCall" class="rounded-full bg-muted px-3 py-1 font-mono text-sm">{{ formattedDuration }}</span>
         </div>
-        <div>
-          <p class="text-sm font-medium text-zinc-100">
-            {{ displayName }}
-          </p>
-          <p class="text-xs text-zinc-400">{{ statusText }}</p>
+
+        <div v-if="store.isOnCall" class="flex flex-wrap justify-end gap-2 p-3">
+          <Button
+            size="icon" variant="outline"
+            :aria-label="t(store.isMuted ? 'calling.unmute' : 'calling.mute')"
+            :aria-pressed="store.isMuted"
+            @click="store.toggleMute()"
+          >
+            <MicOff v-if="store.isMuted" aria-hidden="true" />
+            <Mic v-else aria-hidden="true" />
+          </Button>
+          <Button
+            size="icon" variant="outline"
+            :aria-label="t(store.isOnHold ? 'calling.resume' : 'calling.hold')"
+            @click="store.isOnHold ? store.resumeCall() : store.holdCall()"
+          >
+            <Play v-if="store.isOnHold" aria-hidden="true" />
+            <Pause v-else aria-hidden="true" />
+          </Button>
+          <Button size="icon" variant="outline" :aria-label="t('callTransfers.transfer')" @click="showTransferPicker = true">
+            <ArrowRightLeft aria-hidden="true" />
+          </Button>
+          <Button variant="destructive" @click="store.endCall()">
+            <PhoneOff aria-hidden="true" /> {{ t('calling.hangup') }}
+          </Button>
         </div>
-      </div>
 
-      <!-- Timer (only when on active call) -->
-      <div v-if="store.isOnCall" class="text-center mb-3">
-        <span class="text-2xl font-mono text-zinc-200">{{ formattedDuration }}</span>
-      </div>
-
-      <!-- Call controls -->
-      <div class="flex items-center justify-center gap-3">
-        <!-- Mute (only when on call) -->
-        <Button
-          v-if="store.isOnCall"
-          size="sm"
-          variant="ghost"
-          class="h-10 w-10 rounded-full p-0 border !text-zinc-300"
-          :class="store.isMuted ? '!bg-red-900/30 !border-red-700 hover:!bg-red-900/50' : '!bg-zinc-800 !border-zinc-600 hover:!bg-zinc-700'"
-          @click="store.toggleMute()"
-        >
-          <MicOff v-if="store.isMuted" class="h-4 w-4 !text-red-400" />
-          <Mic v-else class="h-4 w-4" />
-        </Button>
-
-        <!-- Hold/Resume (only when on active call) -->
-        <Button
-          v-if="store.isOnCall"
-          size="sm"
-          variant="ghost"
-          class="h-10 w-10 rounded-full p-0 border !text-zinc-300"
-          :class="store.isOnHold ? '!bg-amber-900/30 !border-amber-700 hover:!bg-amber-900/50' : '!bg-zinc-800 !border-zinc-600 hover:!bg-zinc-700'"
-          :title="store.isOnHold ? t('calling.resume') : t('calling.hold')"
-          @click="store.isOnHold ? store.resumeCall() : store.holdCall()"
-        >
-          <Play v-if="store.isOnHold" class="h-4 w-4 !text-amber-400" />
-          <Pause v-else class="h-4 w-4" />
-        </Button>
-
-        <!-- Transfer (only when on active call) -->
-        <Button
-          v-if="store.isOnCall"
-          size="sm"
-          variant="ghost"
-          class="h-10 w-10 rounded-full p-0 border !bg-zinc-800 !border-zinc-600 !text-zinc-300 hover:!bg-zinc-700"
-          :title="t('callTransfers.transfer')"
-          @click="showTransferPicker = true"
-        >
-          <ArrowRightLeft class="h-4 w-4" />
-        </Button>
-
-        <!-- Accept incoming transfer (green) -->
-        <Button
-          v-if="firstWaiting"
-          variant="ghost"
-          size="sm"
-          class="h-10 w-10 rounded-full p-0 !bg-pink-600 !text-white hover:!bg-pink-500"
-          :disabled="acceptingId === firstWaiting.id"
-          @click="handleAccept(firstWaiting.id)"
-        >
-          <Phone class="h-4 w-4" />
-        </Button>
-
-        <!-- Decline incoming transfer (red). This is routing, not hangup. -->
-        <Button
-          v-if="firstWaiting && !store.isOnCall"
-          variant="ghost"
-          size="sm"
-          class="h-10 w-10 rounded-full p-0 !bg-red-600 !text-white hover:!bg-red-500"
-          :disabled="decliningId === firstWaiting.id"
-          title="Decline and route to next available agent"
-          @click="handleDecline(firstWaiting.id)"
-        >
-          <PhoneOff class="h-4 w-4" />
-        </Button>
-
-        <!-- Hangup active call (red) -->
-        <Button
-          v-if="store.isOnCall"
-          variant="ghost"
-          size="sm"
-          class="h-10 w-10 rounded-full p-0 !bg-red-600 !text-white hover:!bg-red-500"
-          @click="store.endCall()"
-        >
-          <PhoneOff class="h-4 w-4" />
-        </Button>
-      </div>
-    </div>
-
-    <CallTransferPicker v-if="showTransferPicker" @close="showTransferPicker = false" />
+        <div v-else-if="firstWaiting" class="grid grid-cols-2 gap-2 p-3">
+          <Button
+            variant="outline"
+            :disabled="!!acceptingId || !!decliningId"
+            @click="handleDecline(firstWaiting.id)"
+          >
+            <Loader2 v-if="decliningId" class="motion-safe:animate-spin" aria-hidden="true" />
+            <PhoneOff v-else aria-hidden="true" /> {{ t('workspace.call.decline') }}
+          </Button>
+          <Button
+            :disabled="!!acceptingId || !!decliningId"
+            @click="handleAccept(firstWaiting.id)"
+          >
+            <Loader2 v-if="acceptingId" class="motion-safe:animate-spin" aria-hidden="true" />
+            <Phone v-else aria-hidden="true" /> {{ t('workspace.call.answer') }}
+          </Button>
+        </div>
+      </section>
+    </Transition>
+    <CallTransferPicker v-if="showTransferPicker && store.isOnCall" @close="showTransferPicker = false" />
   </Teleport>
 </template>
+
+<style scoped>
+.call-panel {
+  position: fixed;
+  z-index: 50;
+  inset-inline-end: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(360px, calc(100% - 24px));
+  border: 1px solid hsl(var(--border));
+  border-radius: 20px;
+  background: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+  box-shadow: 0 12px 42px rgb(9 27 66 / .24);
+}
+.call-panel-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid hsl(var(--border));
+  border-radius: 20px 20px 0 0;
+  background: hsl(var(--muted));
+}
+.call-panel-icon {
+  display: grid;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 50%;
+  background: hsl(var(--primary));
+  color: white;
+}
+.call-panel-ringing { animation: call-ring 1.8s ease-out infinite; }
+.call-panel-enter-active, .call-panel-leave-active { transition: opacity .2s, transform .2s; }
+.call-panel-enter-from, .call-panel-leave-to { opacity: 0; transform: translateY(10px); }
+@keyframes call-ring {
+  from { box-shadow: 0 0 0 0 hsl(var(--primary) / .35); }
+  to { box-shadow: 0 0 0 9px hsl(var(--primary) / 0); }
+}
+</style>

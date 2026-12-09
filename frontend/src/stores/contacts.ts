@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import { contactsService, messagesService } from '@/services/api'
+import { contactsService, messagesService, type ContactListView } from '@/services/api'
 
 // Phones are stored without leading + or whitespace (see CreateContact in
 // internal/handlers/contacts.go). Strip them from a digit-only query so a user
@@ -24,6 +24,7 @@ export interface Contact {
   tags: string[]
   metadata: Record<string, any>
   last_message_at?: string
+  last_message_preview?: string
   last_inbound_at?: string
   service_window_open?: boolean
   unread_count: number
@@ -91,6 +92,8 @@ export const useContactsStore = defineStore('contacts', () => {
   const isLoadingOlderMessages = ref(false)
   const hasMoreMessages = ref(false)
   const searchQuery = ref('')
+  const contactListView = ref<ContactListView>('all')
+  let contactListRequest = 0
   const selectedTags = ref<string[]>([])
   const replyingTo = ref<Message | null>(null)
   const accountFilter = ref<string | null>(null)
@@ -115,6 +118,7 @@ export const useContactsStore = defineStore('contacts', () => {
   })
 
   async function fetchContacts(params?: { search?: string; page?: number; limit?: number; tags?: string }) {
+    const request = ++contactListRequest
     isLoading.value = true
     try {
       const tagsParam = selectedTags.value.length > 0 ? selectedTags.value.join(',') : undefined
@@ -122,8 +126,11 @@ export const useContactsStore = defineStore('contacts', () => {
         page: 1,
         limit: contactsLimit.value,
         tags: tagsParam,
+        search: normalizeContactSearch(searchQuery.value) || undefined,
+        view: contactListView.value,
         ...params
       })
+      if (request !== contactListRequest) return
       // API returns { status: "success", data: { contacts: [...], total: number } }
       const data = response.data.data || response.data
       contacts.value = data.contacts || []
@@ -132,12 +139,13 @@ export const useContactsStore = defineStore('contacts', () => {
     } catch (error) {
       console.error('Failed to fetch contacts:', error)
     } finally {
-      isLoading.value = false
+      if (request === contactListRequest) isLoading.value = false
     }
   }
 
   async function loadMoreContacts() {
-    if (isLoadingMoreContacts.value || !hasMoreContacts.value) return
+    if (isLoading.value || isLoadingMoreContacts.value || !hasMoreContacts.value) return
+    const request = contactListRequest
 
     isLoadingMoreContacts.value = true
     try {
@@ -148,8 +156,10 @@ export const useContactsStore = defineStore('contacts', () => {
         page: nextPage,
         limit: contactsLimit.value,
         tags: tagsParam,
-        search
+        search,
+        view: contactListView.value
       })
+      if (request !== contactListRequest) return
       const data = response.data.data || response.data
       const newContacts = data.contacts || []
 
@@ -292,6 +302,7 @@ export const useContactsStore = defineStore('contacts', () => {
     const contact = contacts.value.find(c => c.id === message.contact_id)
     if (contact) {
       contact.last_message_at = message.created_at
+      contact.last_message_preview = typeof message.content === 'string' ? message.content : undefined
       if (message.direction === 'incoming') {
         contact.unread_count++
         contact.last_inbound_at = message.created_at
@@ -383,6 +394,7 @@ export const useContactsStore = defineStore('contacts', () => {
     isLoadingOlderMessages,
     hasMoreMessages,
     searchQuery,
+    contactListView,
     selectedTags,
     replyingTo,
     filteredContacts,

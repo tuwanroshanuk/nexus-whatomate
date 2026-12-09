@@ -472,9 +472,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="h-screen flex flex-col">
+  <div class="flex h-full min-h-0 flex-col bg-background">
     <!-- Toolbar -->
-    <div class="flex items-center gap-3 px-4 py-2 border-b bg-background shrink-0">
+    <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-3 py-2">
       <Button variant="ghost" size="icon" class="h-8 w-8" :aria-label="t('calling.backToFlows')" @click="router.push({ name: 'ivr-flows' })">
         <ArrowLeft class="h-4 w-4" />
       </Button>
@@ -515,9 +515,9 @@ onMounted(() => {
     </div>
 
     <!-- Main content -->
-    <div class="flex-1 flex overflow-hidden">
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
       <!-- Canvas -->
-      <div class="flex-1 relative">
+      <div class="relative min-h-0 min-w-0 flex-1">
         <div v-if="loading" class="absolute inset-0 flex items-center justify-center bg-background/80 z-10">
           <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
         </div>
@@ -549,7 +549,7 @@ onMounted(() => {
       </div>
 
       <!-- Right Panel -->
-      <div class="w-[420px] min-w-0 border-l bg-background shrink-0 flex flex-col overflow-hidden">
+      <div class="flex h-[38%] min-h-0 min-w-0 shrink-0 flex-col overflow-hidden border-t border-border bg-card xl:h-auto xl:w-[min(35%,420px)] xl:border-s xl:border-t-0">
         <!-- Node Properties (when a node is selected) -->
         <div v-if="selectedIVRNode" class="flex-1 overflow-y-auto">
           <IVRNodeProperties

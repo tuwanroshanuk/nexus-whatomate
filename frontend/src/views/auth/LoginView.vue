@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { useIntervalFn, usePreferredReducedMotion } from '@vueuse/core'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -114,96 +115,89 @@ const initiateSSO = (provider: string) => {
 </script>
 
 <template>
-  <main class="login-page">
-    <section class="login-main" aria-labelledby="login-heading">
-      <div class="login-content">
-        <div class="login-brand">
-          <span class="login-logo" aria-hidden="true"></span>
-          <span>Codait One<sup>™</sup></span>
-        </div>
-        <h1 id="login-heading">{{ t('auth.codaitLogin.welcome') }}</h1>
-        <p class="login-lead">{{ t('auth.codaitLogin.description') }}</p>
+  <AuthLayout heading-id="login-heading" :panel-label="t('auth.codaitLogin.highlights')">
+    <div class="login-content">
+      <h1 id="login-heading">{{ t('auth.codaitLogin.welcome') }}</h1>
+      <p class="login-lead">{{ t('auth.codaitLogin.description') }}</p>
 
-        <form @submit.prevent="handleLogin">
-          <div class="login-field">
-            <label for="email">{{ t('auth.codaitLogin.emailAddress') }}</label>
+      <form @submit.prevent="handleLogin">
+        <div class="login-field">
+          <label for="email">{{ t('auth.codaitLogin.emailAddress') }}</label>
+          <input
+            id="email"
+            v-model="email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            :disabled="isLoading"
+            required
+          />
+        </div>
+        <div class="login-field">
+          <label for="password">{{ t('auth.password') }}</label>
+          <div class="login-password">
             <input
-              id="email"
-              v-model="email"
-              name="email"
-              type="email"
-              autocomplete="email"
+              id="password"
+              v-model="password"
+              name="password"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password"
               :disabled="isLoading"
               required
             />
-          </div>
-          <div class="login-field">
-            <label for="password">{{ t('auth.password') }}</label>
-            <div class="login-password">
-              <input
-                id="password"
-                v-model="password"
-                name="password"
-                :type="showPassword ? 'text' : 'password'"
-                autocomplete="current-password"
-                :disabled="isLoading"
-                required
-              />
-              <button
-                class="login-toggle"
-                type="button"
-                aria-controls="password"
-                @click="showPassword = !showPassword"
-              >
-                {{ t(showPassword ? 'auth.codaitLogin.hide' : 'auth.codaitLogin.show') }}
-              </button>
-            </div>
-          </div>
-          <div class="login-recovery">
             <button
-              class="login-link"
+              class="login-toggle"
               type="button"
-              aria-controls="recovery-help"
-              :aria-expanded="showRecoveryHelp"
-              @click="showRecoveryHelp = !showRecoveryHelp"
+              aria-controls="password"
+              @click="showPassword = !showPassword"
             >
-              {{ t('auth.codaitLogin.forgotPassword') }}
+              {{ t(showPassword ? 'auth.codaitLogin.hide' : 'auth.codaitLogin.show') }}
             </button>
           </div>
-          <p v-show="showRecoveryHelp" id="recovery-help" class="login-help">
-            {{ t('auth.codaitLogin.recoveryHelp') }}
-          </p>
-          <button class="login-submit" type="submit" :disabled="isLoading">
-            <Loader2 v-if="isLoading" class="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
-            {{ t(isLoading ? 'auth.codaitLogin.loggingIn' : 'auth.codaitLogin.logIn') }}
-          </button>
-        </form>
-
-        <div v-if="ssoProviders.length" class="login-sso">
-          <p>{{ t('auth.orContinueWith') }}</p>
+        </div>
+        <div class="login-recovery">
           <button
-            v-for="provider in ssoProviders"
-            :key="provider.provider"
-            class="login-provider"
+            class="login-link"
             type="button"
-            :disabled="isLoading"
-            @click="initiateSSO(provider.provider)"
+            aria-controls="recovery-help"
+            :aria-expanded="showRecoveryHelp"
+            @click="showRecoveryHelp = !showRecoveryHelp"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path :d="providerIcons[provider.provider] || providerIcons.custom" />
-            </svg>
-            {{ provider.provider === 'google' ? t('auth.codaitLogin.googleLogin') : provider.name }}
+            {{ t('auth.codaitLogin.forgotPassword') }}
           </button>
         </div>
+        <p v-show="showRecoveryHelp" id="recovery-help" class="login-help">
+          {{ t('auth.codaitLogin.recoveryHelp') }}
+        </p>
+        <button class="login-submit" type="submit" :disabled="isLoading">
+          <Loader2 v-if="isLoading" class="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+          {{ t(isLoading ? 'auth.codaitLogin.loggingIn' : 'auth.codaitLogin.logIn') }}
+        </button>
+      </form>
 
-        <p class="login-legal">{{ t('auth.codaitLogin.companyAccess') }}</p>
-        <RouterLink class="login-invite" to="/register">
-          {{ t('auth.codaitLogin.registerWithInvitation') }}
-        </RouterLink>
+      <div v-if="ssoProviders.length" class="login-sso">
+        <p>{{ t('auth.orContinueWith') }}</p>
+        <button
+          v-for="provider in ssoProviders"
+          :key="provider.provider"
+          class="login-provider"
+          type="button"
+          :disabled="isLoading"
+          @click="initiateSSO(provider.provider)"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path :d="providerIcons[provider.provider] || providerIcons.custom" />
+          </svg>
+          {{ provider.provider === 'google' ? t('auth.codaitLogin.googleLogin') : provider.name }}
+        </button>
       </div>
-    </section>
 
-    <aside class="login-highlights" :aria-label="t('auth.codaitLogin.highlights')">
+      <p class="login-legal">{{ t('auth.codaitLogin.companyAccess') }}</p>
+      <RouterLink class="login-invite" to="/register">
+        {{ t('auth.codaitLogin.registerWithInvitation') }}
+      </RouterLink>
+    </div>
+    <template #panel>
       <div class="login-stage" :aria-live="isPlaying ? 'off' : 'polite'">
         <p
           v-for="(lines, index) in slides"
@@ -237,86 +231,21 @@ const initiateSSO = (provider: string) => {
         <Pause v-if="autoplay" :size="15" aria-hidden="true" />
         <Play v-else :size="15" aria-hidden="true" />
       </button>
-    </aside>
-  </main>
+    </template>
+  </AuthLayout>
 </template>
 
 <style scoped>
-.login-page {
-  --login-bg: #fff;
-  --login-text: #1d2327;
-  --login-body: #101517;
-  --login-muted: #646970;
-  --login-line: #c9cbcd;
-  --login-button: #0a4fc4;
-  --login-button-hover: #083f9c;
-  --login-button-text: #fff;
-  --login-accent: #0a4fc4;
-  --login-logo: #000;
-
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 24px;
-  min-height: 100svh;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  background: var(--login-bg);
-  color: var(--login-text);
-}
-
-.dark .login-page {
-  --login-bg: #101214;
-  --login-text: #f0f2f4;
-  --login-body: #e2e5e8;
-  --login-muted: #9aa1a8;
-  --login-line: #404447;
-  --login-button: #3b82f6;
-  --login-button-hover: #5b9bff;
-  --login-button-text: #06122b;
-  --login-accent: #77aaff;
-  --login-logo: #f0f2f4;
-  color-scheme: dark;
-}
-
-.login-main {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 40px clamp(24px, 6vw, 96px);
-}
-
 .login-content {
-  width: 100%;
-  max-width: 380px;
-  text-align: center;
-}
-
-.login-brand {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: 56px;
-  color: var(--login-logo);
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -.02em;
-}
-
-.login-brand sup {
-  position: relative;
-  top: .15em;
-  margin-inline-start: 2px;
-  font-size: .45em;
-  font-weight: 500;
-  vertical-align: top;
-}
-
-.login-logo {
-  width: 28px;
-  height: 28px;
-  background: currentColor;
-  mask: url('@/assets/codait-one-login.svg') center / contain no-repeat;
+  --login-text: hsl(var(--foreground));
+  --login-body: hsl(var(--foreground));
+  --login-muted: hsl(var(--muted-foreground));
+  --login-line: hsl(var(--input));
+  --login-button: hsl(var(--primary));
+  --login-button-hover: hsl(var(--primary) / .88);
+  --login-button-text: hsl(var(--primary-foreground));
+  --login-accent: hsl(var(--link));
+  --login-bg: hsl(var(--background));
 }
 
 h1 {
@@ -469,20 +398,6 @@ h1 {
   margin-top: 8px;
 }
 
-.login-highlights {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding-inline: clamp(24px, 3.4vw, 52px);
-  overflow: hidden;
-  border-radius: 22px;
-  background:
-    radial-gradient(120% 70% at 100% 0%, #1c6fd1, transparent 55%),
-    radial-gradient(100% 60% at 0% 0%, #1a5f8f, transparent 55%),
-    linear-gradient(180deg, #0b3a8a, #041f5c 55%, #021445);
-}
-
 .login-stage {
   display: grid;
   margin-block: 24px clamp(60px, 9vh, 100px);
@@ -560,7 +475,7 @@ h1 {
   color: #d6e6ff;
 }
 
-.login-highlights button:focus-visible {
+:is(.login-dots button, .login-playback):focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
@@ -574,22 +489,6 @@ h1 {
 }
 
 @media (max-width: 820px) {
-  .login-page {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .login-main {
-    padding: 48px 20px 24px;
-  }
-
-  .login-brand {
-    margin-bottom: 36px;
-  }
-
-  .login-highlights {
-    min-height: 280px;
-  }
-
   .login-slide {
     font-size: 32px;
   }

@@ -627,3 +627,45 @@ func TestApp_GetAgentComparison_EmptyAgents(t *testing.T) {
 
 	assert.Empty(t, resp.Data.Agents)
 }
+
+func TestApp_GetDashboardStats_Overview(t *testing.T) {
+	app := &handlers.App{DB: testutil.SetupTestDB(t), Log: testutil.NopLogger()}
+	org := testutil.CreateTestOrganization(t, app.DB)
+	adminRole := testutil.CreateAdminRole(t, app.DB, org.ID)
+	user := testutil.CreateTestUser(t, app.DB, org.ID, testutil.WithRoleID(&adminRole.ID))
+	contact := testutil.CreateTestContact(t, app.DB, org.ID)
+	otherOrg := testutil.CreateTestOrganization(t, app.DB)
+	otherContact := testutil.CreateTestContact(t, app.DB, otherOrg.ID)
+
+	start := time.Date(2026, time.May, 1, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, app.DB.Model(contact).Update("last_message_at", start).Error)
+	createTestMessage(t, app, org.ID, contact.ID, models.DirectionIncoming, start)
+	delivered := createTestMessage(t, app, org.ID, contact.ID, models.DirectionOutgoing, start)
+	require.NoError(t, app.DB.Model(delivered).Updates(map[string]any{
+		"status": models.MessageStatusDelivered, "sent_by_user_id": user.ID,
+	}).Error)
+	createTestMessage(t, app, org.ID, contact.ID, models.DirectionOutgoing, start.AddDate(0, -1, 0))
+	createTestMessage(t, app, otherOrg.ID, otherContact.ID, models.DirectionOutgoing, start)
+
+	req := testutil.NewGETRequest(t)
+	testutil.SetAuthContext(req, org.ID, user.ID)
+	testutil.SetQueryParam(req, "overview", "1")
+	testutil.SetQueryParam(req, "from", "2026-05-01")
+	testutil.SetQueryParam(req, "to", "2026-05-01")
+	require.NoError(t, app.GetDashboardStats(req))
+	require.Equal(t, fasthttp.StatusOK, testutil.GetResponseStatusCode(req), string(testutil.GetResponseBody(req)))
+
+	var response struct {
+		Data map[string]int64 `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(testutil.GetResponseBody(req), &response))
+	for _, key := range []string{
+		"outgoing", "incoming", "sent", "delivered", "sent_by_agents", "contacts",
+		"conversations", "unread_conversations", "unassigned_conversations", "workspace_members",
+	} {
+		assert.Equal(t, int64(1), response.Data[key], key)
+	}
+	assert.Zero(t, response.Data["answered_calls"])
+	assert.Zero(t, response.Data["missed_calls"])
+	assert.Zero(t, response.Data["transferred_calls"])
+}

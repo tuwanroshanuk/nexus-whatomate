@@ -102,6 +102,13 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 	// or contacts with an active chat transfer to them
 	query = a.scopeAssignedContact(query, userID, orgID)
 
+	switch string(r.RequestCtx.QueryArgs().Peek("view")) {
+	case "mine":
+		query = query.Where("assigned_user_id = ?", userID)
+	case "unassigned":
+		query = query.Where("assigned_user_id IS NULL AND last_message_at IS NOT NULL")
+	}
+
 	if search != "" {
 		// Limit search string length to prevent abuse
 		if len(search) > 1000 {
@@ -147,15 +154,31 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 	// Check if phone masking is enabled
 	shouldMask := a.ShouldMaskPhoneNumbers(orgID)
 
-	// Convert to response format
+	// Load unread counts for the page in one query.
+	type contactUnreadCount struct {
+		ContactID uuid.UUID
+		Count     int
+	}
+	unreadByContact := make(map[uuid.UUID]int, len(contacts))
+	if len(contacts) > 0 {
+		ids := make([]uuid.UUID, 0, len(contacts))
+		for _, contact := range contacts {
+			ids = append(ids, contact.ID)
+		}
+		var unread []contactUnreadCount
+		if err := a.DB.Model(&models.Message{}).Select("contact_id, COUNT(*) AS count").
+			Where("contact_id IN ? AND direction = ? AND status != ?", ids, models.DirectionIncoming, models.MessageStatusRead).
+			Group("contact_id").Scan(&unread).Error; err != nil {
+			a.Log.Error("Failed to load unread counts", "error", err)
+			return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to list contacts", nil, "")
+		}
+		for _, row := range unread {
+			unreadByContact[row.ContactID] = row.Count
+		}
+	}
+
 	response := make([]ContactResponse, len(contacts))
 	for i, c := range contacts {
-		// Count unread messages
-		var unreadCount int64
-		a.DB.Model(&models.Message{}).
-			Where("contact_id = ? AND direction = ? AND status != ?", c.ID, models.DirectionIncoming, models.MessageStatusRead).
-			Count(&unreadCount)
-
 		tags := []string{}
 		if c.Tags != nil {
 			for _, t := range c.Tags {
@@ -184,7 +207,7 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 			Metadata:           c.Metadata,
 			LastMessageAt:      c.LastMessageAt,
 			LastMessagePreview: c.LastMessagePreview,
-			UnreadCount:        int(unreadCount),
+			UnreadCount:        unreadByContact[c.ID],
 			AssignedUserID:     c.AssignedUserID,
 			WhatsAppAccount:    c.WhatsAppAccount,
 			LastInboundAt:      c.LastInboundAt,

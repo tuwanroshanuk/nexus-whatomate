@@ -691,26 +691,26 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex flex-col h-screen bg-muted/30">
+  <div class="flex h-full min-h-0 flex-col bg-background">
     <!-- Header -->
-    <header class="border-b bg-background px-4 py-3 flex-shrink-0">
-      <div class="flex items-center gap-4">
+    <header class="shrink-0 border-b border-border bg-card px-3 py-2">
+      <div class="flex flex-wrap items-center gap-2">
         <Button variant="ghost" size="icon" @click="handleCancel">
           <ArrowLeft class="h-5 w-5" />
         </Button>
 
-        <div class="flex-1 flex items-center gap-6">
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div class="flex items-center gap-2">
             <Label class="text-sm text-muted-foreground whitespace-nowrap">{{ $t('flowBuilder.name') }}</Label>
-            <Input v-model="name" :placeholder="$t('flowBuilder.namePlaceholder')" class="w-48 font-medium" />
+            <Input v-model="name" :placeholder="$t('flowBuilder.namePlaceholder')" class="w-full min-w-0 font-medium sm:w-44" />
           </div>
           <div class="flex items-center gap-2">
             <Label class="text-sm text-muted-foreground whitespace-nowrap">{{ $t('flowBuilder.description') }}</Label>
-            <Input v-model="description" :placeholder="$t('flowBuilder.optional')" class="w-64" />
+            <Input v-model="description" :placeholder="$t('flowBuilder.optional')" class="w-full min-w-0 sm:w-56" />
           </div>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2">
           <div class="flex items-center gap-2">
             <Switch :checked="enabled" @update:checked="enabled = $event" />
             <span class="text-sm">{{ enabled ? $t('flowBuilder.enabled') : $t('flowBuilder.disabled') }}</span>
@@ -747,9 +747,9 @@ onMounted(async () => {
     </div>
 
     <!-- Main: canvas + right panel -->
-    <div class="flex-1 flex overflow-hidden">
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
       <!-- Canvas -->
-      <div class="flex-1 relative">
+      <div class="relative min-h-0 min-w-0 flex-1">
         <div v-if="isLoading" class="absolute inset-0 flex items-center justify-center bg-background/80 z-10">
           <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
         </div>
@@ -782,7 +782,7 @@ onMounted(async () => {
       </div>
 
       <!-- Right panel -->
-      <Card class="w-[420px] min-w-0 border-y-0 border-r-0 rounded-none shrink-0 flex flex-col">
+      <Card class="flex h-[38%] min-h-0 min-w-0 shrink-0 flex-col overflow-hidden rounded-none shadow-none xl:h-auto xl:w-[min(35%,420px)]">
         <!-- Node properties when a node is selected -->
         <div v-if="selectedChatNode && selectedChatNode.type !== 'start'" class="flex-1 overflow-y-auto">
           <ChatNodeProperties

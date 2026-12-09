@@ -174,7 +174,6 @@ export const useCallingStore = defineStore('calling', () => {
     // call_transfer_connected immediately which removes it from waitingTransfers
     // via the WebSocket handler before this function completes.
     const transfer = waitingTransfers.value.find(t => t.id === id)
-    waitingTransfers.value = waitingTransfers.value.filter(t => t.id !== id)
 
     // Get microphone access
     let stream: MediaStream
@@ -239,16 +238,20 @@ export const useCallingStore = defineStore('calling', () => {
       throw new Error('Failed to generate SDP offer')
     }
 
-    // Send offer to server, get answer
-    const response = await callTransfersService.connect(id, sdpOffer)
-    const data = response.data as any
-    const sdpAnswer = data.data?.sdp_answer ?? data.sdp_answer
+    try {
+      const response = await callTransfersService.connect(id, sdpOffer)
+      const data = response.data as any
+      const sdpAnswer = data.data?.sdp_answer ?? data.sdp_answer
+      await pc.setRemoteDescription(new RTCSessionDescription({
+        type: 'answer',
+        sdp: sdpAnswer
+      }))
+    } catch (error) {
+      cleanup()
+      throw error
+    }
 
-    // Set remote description
-    await pc.setRemoteDescription(new RTCSessionDescription({
-      type: 'answer',
-      sdp: sdpAnswer
-    }))
+    waitingTransfers.value = waitingTransfers.value.filter(t => t.id !== id)
 
     // Transfer is now connected — use the snapshot taken before the API call
     if (transfer) {

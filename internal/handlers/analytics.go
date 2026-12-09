@@ -56,6 +56,10 @@ func (a *App) GetDashboardStats(r *fastglue.Request) error {
 		periodEnd = now
 	}
 
+	if string(r.RequestCtx.QueryArgs().Peek("overview")) == "1" {
+		return a.sendDashboardOverview(r, periodStart, periodEnd)
+	}
+
 	// Calculate the previous period for comparison (same duration, before the current period)
 	periodDuration := periodEnd.Sub(periodStart)
 	previousPeriodStart := periodStart.Add(-periodDuration - time.Nanosecond)
