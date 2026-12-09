@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmRemoval } from '@/composables/useConfirmation'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCallingStore } from '@/stores/calling'
@@ -86,7 +87,7 @@ function handlePageChange(page: number) {
 }
 
 async function clearCallHistory() {
-  if (!window.confirm('Clear finished call history? Active, ringing, and transferring calls will not be affected.')) return
+  if (!await confirmRemoval('Clear finished call history? Active, ringing, and transferring calls will not be affected.')) return
   try {
     const response = await callLogsService.clearHistory()
     const data = (response.data as any).data ?? response.data
@@ -230,8 +231,8 @@ watch(phoneSearch, () => {
 </script>
 
 <template>
-  <div class="p-6 space-y-6">
-    <div class="flex items-center justify-between">
+  <div class="workspace-list-page space-y-6">
+    <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold">{{ t('calling.callLogs') }}</h1>
         <p class="text-muted-foreground">{{ t('calling.callLogsDesc') }}</p>

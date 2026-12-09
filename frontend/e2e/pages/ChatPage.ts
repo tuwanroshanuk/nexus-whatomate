@@ -22,7 +22,7 @@ export class ChatPage extends BasePage {
     this.contactList = page.locator('.contacts-list, [data-testid="contacts"]').first()
     this.searchInput = page.locator('input[placeholder*="Search"]').first()
     this.messageInput = page.locator('textarea[placeholder*="message"], input[placeholder*="message"]')
-    this.sendButton = page.getByRole('button').filter({ has: page.locator('.lucide-send') })
+    this.sendButton = page.getByRole('button', { name: 'Send message', exact: true })
     this.attachButton = page.getByRole('button').filter({ has: page.locator('.lucide-paperclip') })
     this.emojiButton = page.getByRole('button').filter({ has: page.locator('.lucide-smile') })
     this.cannedResponsesButton = page.locator('#canned-response-picker-button')
@@ -77,7 +77,17 @@ export class ChatPage extends BasePage {
   }
 
   // Attachment helpers
+  async openMessageTools() {
+    const toggle = this.page.getByRole('button', { name: 'Message tools' })
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+  }
+
+  async openConversationActions() {
+    await this.page.getByRole('button', { name: 'Conversation actions' }).click()
+  }
+
   async openAttachmentMenu() {
+    await this.openMessageTools()
     await this.attachButton.click()
   }
 
@@ -88,6 +98,7 @@ export class ChatPage extends BasePage {
 
   // Emoji helpers
   async openEmojiPicker() {
+    await this.openMessageTools()
     await this.emojiButton.click()
   }
 
@@ -97,6 +108,7 @@ export class ChatPage extends BasePage {
 
   // Canned responses helpers
   async openCannedResponses() {
+    await this.openMessageTools()
     await this.cannedResponsesButton.click()
   }
 
@@ -153,11 +165,12 @@ export class ChatPage extends BasePage {
 
   // Contact actions
   async openContactInfo() {
-    await this.page.getByRole('button').filter({ has: this.page.locator('.lucide-info') }).click()
+    await this.openConversationActions()
+    await this.page.locator('#info-button').click()
   }
 
   async assignContact() {
-    await this.page.getByRole('button').filter({ has: this.page.locator('.lucide-user-plus') }).click()
+    await this.page.getByRole('button', { name: 'Assign', exact: true }).click()
     await this.assignDialog.waitFor({ state: 'visible' })
   }
 
@@ -218,6 +231,7 @@ export class ChatPage extends BasePage {
   }
 
   async openNotesPanel() {
+    await this.openConversationActions()
     await this.notesButton.click()
     await this.notesPanel.waitFor({ state: 'visible' })
   }
@@ -340,6 +354,7 @@ export class ChatPage extends BasePage {
   }
 
   async openTemplatePicker() {
+    await this.openMessageTools()
     await this.templatePickerButton.click()
     await this.templateSearchInput.waitFor({ state: 'visible' })
   }

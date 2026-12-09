@@ -24,6 +24,7 @@ import (
 
 // ContactResponse represents a contact with additional fields for the frontend
 type ContactResponse struct {
+	Resolved           bool       `json:"resolved"`
 	ID                 uuid.UUID  `json:"id"`
 	PhoneNumber        string     `json:"phone_number"`
 	Name               string     `json:"name"`
@@ -102,7 +103,14 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 	// or contacts with an active chat transfer to them
 	query = a.scopeAssignedContact(query, userID, orgID)
 
-	switch string(r.RequestCtx.QueryArgs().Peek("view")) {
+	view := string(r.RequestCtx.QueryArgs().Peek("view"))
+	// Directory and export callers omit view and include all contacts.
+	if view == "all" || view == "mine" || view == "unassigned" {
+		query = query.Where("resolved_through IS NULL OR last_message_at IS NULL OR last_message_at > resolved_through")
+	}
+	switch view {
+	case "resolved":
+		query = query.Where("last_message_at <= resolved_through")
 	case "mine":
 		query = query.Where("assigned_user_id = ?", userID)
 	case "unassigned":
@@ -206,6 +214,7 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 			Tags:               tags,
 			Metadata:           c.Metadata,
 			LastMessageAt:      c.LastMessageAt,
+			Resolved:           c.ResolvedThrough != nil && c.LastMessageAt != nil && !c.LastMessageAt.After(*c.ResolvedThrough),
 			LastMessagePreview: c.LastMessagePreview,
 			UnreadCount:        unreadByContact[c.ID],
 			AssignedUserID:     c.AssignedUserID,
@@ -459,6 +468,44 @@ func (a *App) buildMessagesResponse(messages []models.Message) []MessageResponse
 		response[i] = msgResp
 	}
 	return response
+}
+
+// SetConversationResolution closes the visible thread through the last message
+// the agent saw. A later message automatically returns it to the open inbox.
+func (a *App) SetConversationResolution(r *fastglue.Request) error {
+	orgID, userID, err := a.getOrgAndUserID(r)
+	if err != nil {
+		return r.SendErrorEnvelope(fasthttp.StatusUnauthorized, "Unauthorized", nil, "")
+	}
+	if !a.HasPermission(userID, models.ResourceChat, models.ActionWrite, orgID) {
+		return r.SendErrorEnvelope(fasthttp.StatusForbidden, "Permission denied", nil, "")
+	}
+	id, err := parsePathUUID(r, "id", "contact")
+	if err != nil {
+		return nil
+	}
+	var req struct {
+		Resolved *bool      `json:"resolved"`
+		Through  *time.Time `json:"through"`
+	}
+	if err := json.Unmarshal(r.RequestCtx.PostBody(), &req); err != nil || req.Resolved == nil || (*req.Resolved && req.Through == nil) {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Invalid conversation resolution", nil, "")
+	}
+	query := a.scopeAssignedContact(a.DB.Model(&models.Contact{}).Where("id = ? AND organization_id = ?", id, orgID), userID, orgID)
+	var value any
+	if *req.Resolved {
+		// The server's timestamp caps the marker even if a client supplies a future time.
+		value = gorm.Expr("LEAST(last_message_at, ?)", *req.Through)
+		query = query.Where("last_message_at IS NOT NULL")
+	}
+	result := query.Update("resolved_through", value)
+	if result.Error != nil {
+		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Could not update conversation", nil, "")
+	}
+	if result.RowsAffected == 0 {
+		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Conversation not found", nil, "")
+	}
+	return r.SendEnvelope(map[string]any{"status": "ok"})
 }
 
 // MarkContactRead marks all incoming messages from a contact as read.
@@ -1621,6 +1668,7 @@ func (a *App) buildContactResponse(contact *models.Contact, orgID uuid.UUID) Con
 		Tags:               tags,
 		Metadata:           contact.Metadata,
 		LastMessageAt:      contact.LastMessageAt,
+		Resolved:           contact.ResolvedThrough != nil && contact.LastMessageAt != nil && !contact.LastMessageAt.After(*contact.ResolvedThrough),
 		LastMessagePreview: contact.LastMessagePreview,
 		UnreadCount:        int(unreadCount),
 		AssignedUserID:     contact.AssignedUserID,

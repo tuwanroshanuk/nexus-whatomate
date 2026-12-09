@@ -172,10 +172,10 @@ function handleError(err: any, title: string) {
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="end" class="w-64 bg-[#141414] border-white/[0.1] text-white light:bg-white light:border-gray-200 light:text-gray-900 shadow-xl">
-        <DropdownMenuLabel class="text-xs text-white/50 light:text-gray-500 uppercase tracking-wider font-semibold">
+        <DropdownMenuLabel class="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
           Voice Call Actions
         </DropdownMenuLabel>
-        <DropdownMenuSeparator class="bg-white/[0.08] light:bg-gray-200" />
+        <DropdownMenuSeparator class="bg-muted" />
 
         <DropdownMenuItem
           class="gap-2.5 py-2.5 cursor-pointer focus:bg-pink-500/10 focus:text-pink-300 light:focus:bg-pink-50 light:focus:text-pink-700"
@@ -187,13 +187,13 @@ function handleError(err: any, title: string) {
           </div>
           <div>
             <p class="text-sm font-medium">Start Voice Call</p>
-            <p class="text-[11px] text-white/40 light:text-gray-500">
+            <p class="text-[11px] text-muted-foreground">
               {{ hasPermission ? 'Permission active — call now' : 'Requires accepted permission' }}
             </p>
           </div>
         </DropdownMenuItem>
 
-        <DropdownMenuSeparator class="bg-white/[0.08] light:bg-gray-200" />
+        <DropdownMenuSeparator class="bg-muted" />
 
         <DropdownMenuItem
           class="gap-2.5 py-2.5 cursor-pointer focus:bg-sky-500/10 focus:text-sky-300 light:focus:bg-sky-50 light:focus:text-sky-700"
@@ -204,7 +204,7 @@ function handleError(err: any, title: string) {
           </div>
           <div>
             <p class="text-sm font-medium">Request Call Permission</p>
-            <p class="text-[11px] text-white/40 light:text-gray-500">Interactive prompt (72h validity)</p>
+            <p class="text-[11px] text-muted-foreground">Interactive prompt (72h validity)</p>
           </div>
         </DropdownMenuItem>
 
@@ -217,7 +217,7 @@ function handleError(err: any, title: string) {
           </div>
           <div>
             <p class="text-sm font-medium">Send Call Request Template</p>
-            <p class="text-[11px] text-white/40 light:text-gray-500">Sends template with Call button</p>
+            <p class="text-[11px] text-muted-foreground">Sends template with Call button</p>
           </div>
         </DropdownMenuItem>
       </DropdownMenuContent>

@@ -115,7 +115,7 @@ onMounted(() => fetchItems())
     </PageHeader>
 
     <ScrollArea class="flex-1">
-      <div class="p-6">
+      <div class="workspace-page-body">
         <div>
           <ErrorState
             v-if="error && !isLoading"

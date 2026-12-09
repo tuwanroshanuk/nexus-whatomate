@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { confirmRemoval } from '@/composables/useConfirmation'
 import { ref, watch, onMounted, onUnmounted, nextTick, computed, defineAsyncComponent } from 'vue'
+import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from '@/components/ui/context-menu'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useContactsStore, type Contact, type Message } from '@/stores/contacts'
@@ -97,7 +99,7 @@ import {
   Maximize2,
   Minimize2
 } from 'lucide-vue-next'
-import { getInitials, getAvatarGradient } from '@/lib/utils'
+import { getInitials } from '@/lib/utils'
 import { useColorMode } from '@/composables/useColorMode'
 import { useInfiniteScroll } from '@/composables/useInfiniteScroll'
 import CannedResponsePicker from '@/components/chat/CannedResponsePicker.vue'
@@ -125,10 +127,10 @@ const notesStore = useNotesStore()
 const inboxViews = ['all', 'mine', 'unassigned'] as const
 const selectedInboxView = computed(() => {
   const view = route.query.view
-  return view === 'mine' || view === 'unassigned' ? view : 'all'
+  return view === 'mine' || view === 'unassigned' || view === 'resolved' ? view : 'all'
 })
 
-function setInboxView(view: typeof inboxViews[number]) {
+function setInboxView(view: typeof inboxViews[number] | 'resolved') {
   router.replace({ query: { ...route.query, view: view === 'all' ? undefined : view } })
 }
 
@@ -143,6 +145,36 @@ const canWriteContacts = authStore.hasPermission('contacts', 'write')
 
 const messageInput = ref('')
 const composerExpanded = ref(false)
+const toolsOpen = ref(false)
+const savingResolution = ref(false)
+
+async function changeResolution() {
+  const contact = contactsStore.currentContact
+  if (!contact || savingResolution.value) return
+  savingResolution.value = true
+  try {
+    await contactsService.setResolution(contact.id, !contact.resolved, contact.last_message_at)
+    await contactsStore.fetchContacts()
+    if (contactsStore.currentContact?.id !== contact.id) return
+    const next = contactsStore.sortedContacts[0]
+    await router.replace(next
+      ? { name: 'chat-conversation', params: { contactId: next.id }, query: route.query }
+      : { path: '/chat', query: route.query })
+    if (next?.id === contact.id) contactsStore.setCurrentContact(next)
+  } catch (error) {
+    toast.error(getErrorMessage(error, t('workspace.inbox.resolutionError')))
+  } finally {
+    savingResolution.value = false
+  }
+}
+
+async function insertQuickReply(key: string) {
+  const text = t('workspace.inbox.' + key)
+  messageInput.value = messageInput.value ? messageInput.value.trimEnd() + ' ' + text : text
+  await nextTick()
+  autoResizeTextarea()
+  messageInputRef.value?.focus()
+}
 const messagesEndRef = ref<HTMLElement | null>(null)
 const messageInputRef = ref<HTMLTextAreaElement | null>(null)
 const isSending = ref(false)
@@ -242,7 +274,9 @@ const isServiceWindowExpired = computed(() => {
   return contact.service_window_open === false
 })
 
-function openTemplatePicker() {
+async function openTemplatePicker() {
+  toolsOpen.value = true
+  await nextTick()
   const btn = templatePickerRef.value?.querySelector('button')
   btn?.click()
 }
@@ -250,7 +284,7 @@ function openTemplatePicker() {
 async function clearCurrentConversation() {
   const contact = contactsStore.currentContact
   if (!contact) return
-  if (!window.confirm(`Permanently delete the conversation with ${contact.profile_name || contact.phone_number}? All messages, notes and conversation state will be removed. The contact and call history will remain. This cannot be undone.`)) return
+  if (!await confirmRemoval(`Permanently delete the conversation with ${contact.profile_name || contact.phone_number}? All messages, notes and conversation state will be removed. The contact and call history will remain. This cannot be undone.`)) return
   try {
     await contactsService.clearConversation(contact.id)
     contactsStore.clearMessages()
@@ -319,23 +353,7 @@ const activeTransfer = computed(() => {
 
 const activeTransferId = computed(() => activeTransfer.value?.id || null)
 
-// Check if current user can assign contacts (admin or manager only)
-const canAssignContacts = computed(() => {
-  // Try store first, then fallback to localStorage
-  let role = authStore.userRole
-  if (!role || role === 'agent') {
-    try {
-      const storedUser = localStorage.getItem('user')
-      if (storedUser) {
-        const user = JSON.parse(storedUser)
-        role = user.role?.name || user.role // Support both old and new format
-      }
-    } catch {
-      // ignore
-    }
-  }
-  return role === 'admin' || role === 'manager'
-})
+const canAssignContacts = computed(() => authStore.hasPermission('contacts', 'write'))
 
 // Get list of users for assignment
 const assignableUsers = computed(() => {
@@ -1222,6 +1240,13 @@ function _toggleReactionPicker(messageId: string) {
 }
 void _toggleReactionPicker // Suppress unused warning
 
+async function copyMessage(message: Message) {
+  try {
+    await navigator.clipboard.writeText(getMessageContent(message))
+    toast.success(t('common.copiedToClipboard'))
+  } catch { toast.error(t('workspace.inbox.copyFailed')) }
+}
+
 function replyToMessage(message: Message) {
   contactsStore.setReplyingTo(message)
   nextTick(() => {
@@ -1233,6 +1258,7 @@ function replyToMessage(message: Message) {
 watch(messageInput, (val) => {
   if (val.startsWith('/')) {
     const query = val.slice(1) // Remove the leading /
+    toolsOpen.value = true
     cannedSearchQuery.value = query
     cannedPickerOpen.value = true
   } else if (cannedPickerOpen.value) {
@@ -1743,20 +1769,12 @@ async function sendMediaMessage() {
 <template>
   <div class="inbox flex h-full min-h-0 bg-background" :class="{ 'inbox-has-thread': contactsStore.currentContact }">
     <!-- Contacts List -->
-    <div class="inbox-contacts border-e border-border bg-card">
+    <div data-testid="contacts" class="inbox-contacts border-e border-border bg-card">
       <!-- Search Header -->
-      <div class="px-4 pb-3 pt-5">
-        <h1 class="mb-4 text-2xl font-bold tracking-tight">{{ $t('nav.chat') }}</h1>
-        <div class="flex items-center gap-2">
-          <div class="relative flex-1">
-            <Search class="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-white/40 light:text-gray-400" />
-            <Input
-              v-model="contactsStore.searchQuery"
-              :placeholder="$t('workspace.inbox.search')"
-              :aria-label="$t('workspace.inbox.search')"
-              class="h-10 rounded-full border-transparent bg-muted pl-8"
-            />
-          </div>
+      <div class="inbox-list-heading">
+        <div class="flex items-center justify-between gap-2">
+          <h1 class="text-[20px] font-bold tracking-tight">{{ $t('nav.chat') }}</h1>
+          <div class="flex items-center">
           <!-- Add Contact -->
           <Tooltip v-if="canWriteContacts">
             <TooltipTrigger as-child>
@@ -1778,6 +1796,7 @@ async function sendMediaMessage() {
               <Button
                 variant="ghost"
                 size="icon"
+                :aria-label="$t('workspace.inbox.filters')"
                 class="h-8 w-8 shrink-0 relative"
                 :class="contactsStore.selectedTags.length > 0 ? 'text-pink-400 bg-pink-500/10' : 'text-white/40 hover:text-white hover:bg-white/[0.08] light:text-gray-500 light:hover:text-gray-900 light:hover:bg-gray-100'"
               >
@@ -1801,6 +1820,7 @@ async function sendMediaMessage() {
                     Clear
                   </Button>
                 </div>
+                <button type="button" class="w-full rounded-lg px-2 py-2 text-start hover:bg-accent" @click="setInboxView('resolved'); isTagFilterOpen = false">{{ $t('workspace.inbox.resolved') }}</button>
                 <Separator />
                 <div v-if="tagsStore.tags.length === 0" class="py-2 text-center text-sm text-muted-foreground">
                   {{ $t('chat.noTagsAvailable') }}
@@ -1810,7 +1830,7 @@ async function sendMediaMessage() {
                     v-for="tag in tagsStore.tags"
                     :key="tag.name"
                     class="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-sm hover:bg-white/[0.08] light:hover:bg-gray-100 transition-colors"
-                    :class="contactsStore.selectedTags.includes(tag.name) && 'bg-white/[0.08] light:bg-gray-100'"
+                    :class="contactsStore.selectedTags.includes(tag.name) && 'bg-muted'"
                     @click="toggleTagFilter(tag.name)"
                   >
                     <span :class="['w-2 h-2 rounded-full shrink-0', getTagColorClass(tag.color).split(' ')[0]]" />
@@ -1825,9 +1845,11 @@ async function sendMediaMessage() {
             </PopoverContent>
           </Popover>
         </div>
+        </div>
+        <Input v-model="contactsStore.searchQuery" type="search" :placeholder="$t('workspace.inbox.search')" :aria-label="$t('workspace.inbox.search')" class="inbox-search" />
         <div class="inbox-filters" role="group" :aria-label="$t('workspace.inbox.filters')">
           <button
-            v-for="view in inboxViews"
+            v-for="view in (selectedInboxView === 'resolved' ? [...inboxViews, 'resolved' as const] : inboxViews)"
             :key="view"
             type="button"
             :aria-pressed="selectedInboxView === view"
@@ -1853,16 +1875,16 @@ async function sendMediaMessage() {
 
       <!-- Contacts -->
       <ScrollArea :ref="(el: any) => contactsScroll.scrollAreaRef.value = el" orientation="vertical" class="flex-1">
-        <div class="space-y-1 px-2 pb-3">
+        <div class="px-[10px] pt-1 pb-4">
           <button
             v-for="contact in contactsStore.sortedContacts"
             :key="contact.id"
             type="button"
-            class="inbox-contact"
+            class="inbox-contact" data-testid="contact"
             :aria-current="contactsStore.currentContact?.id === contact.id ? 'true' : undefined"
             @click="handleContactClick(contact)"
           >
-            <Avatar class="size-11 shrink-0">
+            <Avatar class="size-[40px] shrink-0">
               <AvatarImage :src="contact.avatar_url" />
               <AvatarFallback class="inbox-avatar bg-muted font-semibold text-[hsl(var(--link))]">
                 {{ getInitials(contact.name || contact.phone_number) }}
@@ -1871,20 +1893,20 @@ async function sendMediaMessage() {
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2">
                 <p
-                  class="flex-1 min-w-0 text-sm font-medium truncate text-white light:text-gray-900"
+                  class="flex-1 min-w-0 text-[13.5px] font-semibold truncate text-foreground"
                   :title="contact.name || contact.phone_number"
                 >
                   {{ contact.name || contact.phone_number }}
                 </p>
-                <span class="flex-shrink-0 text-[11px] text-white/40 light:text-gray-500">
+                <span class="flex-shrink-0 text-[11px] text-muted-foreground">
                   {{ formatContactTime(contact.last_message_at) }}
                 </span>
               </div>
               <div class="flex items-center justify-between gap-2">
-                <p class="flex-1 min-w-0 text-xs text-white/50 light:text-gray-500 truncate">
+                <p class="flex-1 min-w-0 text-[12.5px] text-muted-foreground truncate">
                   {{ contact.last_message_preview || contact.phone_number }}
                 </p>
-                <Badge v-if="contact.unread_count > 0" class="flex-shrink-0 h-5 text-[10px] bg-pink-500/20 text-pink-400 light:bg-pink-100 light:text-pink-700">
+                <Badge v-if="contact.unread_count > 0" class="flex-shrink-0 rounded-full bg-primary px-2 text-[12px] text-primary-foreground">
                   {{ contact.unread_count }}
                 </Badge>
               </div>
@@ -1893,10 +1915,10 @@ async function sendMediaMessage() {
 
           <!-- Loading indicator for infinite scroll -->
           <div v-if="contactsStore.isLoadingMoreContacts" class="p-3 text-center">
-            <Loader2 class="h-5 w-5 mx-auto animate-spin text-white/40 light:text-gray-400" />
+            <Loader2 class="h-5 w-5 mx-auto animate-spin text-muted-foreground" />
           </div>
 
-          <div v-if="!contactsStore.isLoading && contactsStore.sortedContacts.length === 0" class="p-3 text-center text-white/40 light:text-gray-500">
+          <div v-if="!contactsStore.isLoading && contactsStore.sortedContacts.length === 0" class="p-3 text-center text-muted-foreground">
             <User class="h-6 w-6 mx-auto mb-1.5 opacity-50" />
             <p class="text-sm">{{ $t('chat.noContacts') }}</p>
           </div>
@@ -1909,14 +1931,14 @@ async function sendMediaMessage() {
       <!-- No Contact Selected -->
       <div
         v-if="!contactsStore.currentContact"
-        class="flex-1 flex items-center justify-center text-white/40 light:text-gray-500"
+        class="flex-1 flex items-center justify-center text-muted-foreground"
       >
         <div class="text-center">
           <div class="h-16 w-16 rounded-2xl bg-gradient-to-br from-pink-500 to-pink-600 flex items-center justify-center mx-auto mb-4 shadow-lg shadow-pink-500/20">
             <Send class="h-8 w-8 text-white" />
           </div>
-          <h3 class="font-medium text-lg mb-1 text-white light:text-gray-900">{{ $t('chat.selectConversation') }}</h3>
-          <p class="text-sm text-white/50 light:text-gray-500">{{ $t('chat.chooseContact') }}</p>
+          <h3 class="font-medium text-lg mb-1 text-foreground">{{ $t('chat.selectConversation') }}</h3>
+          <p class="text-sm text-muted-foreground">{{ $t('chat.chooseContact') }}</p>
         </div>
       </div>
 
@@ -1925,20 +1947,20 @@ async function sendMediaMessage() {
         <!-- Chat Header -->
         <div class="inbox-thread-header flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-border bg-card px-3 py-2.5 sm:px-5">
           <div class="flex min-w-0 items-center gap-2">
-            <Button as-child variant="ghost" size="icon-sm" class="lg:hidden">
+            <Button as-child variant="ghost" size="icon-sm" class="inbox-back">
               <RouterLink :to="{ path: '/chat', query: route.query }" :aria-label="$t('workspace.back')">
                 <ArrowLeft aria-hidden="true" />
               </RouterLink>
             </Button>
-            <Avatar class="h-8 w-8 ring-2 ring-white/[0.1] light:ring-gray-200">
+            <Avatar class="size-[40px] shrink-0">
               <AvatarImage :src="contactsStore.currentContact.avatar_url" />
-              <AvatarFallback :class="'text-xs bg-gradient-to-br text-white ' + getAvatarGradient(contactsStore.currentContact.name || contactsStore.currentContact.phone_number)">
+              <AvatarFallback class="bg-muted text-[13px] font-semibold text-primary">
                 {{ getInitials(contactsStore.currentContact.name || contactsStore.currentContact.phone_number) }}
               </AvatarFallback>
             </Avatar>
             <div>
               <div class="flex items-center gap-1.5">
-                <p class="text-sm font-medium text-white light:text-gray-900">
+                <p class="text-sm font-medium text-foreground">
                   {{ contactsStore.currentContact.name || contactsStore.currentContact.phone_number }}
                 </p>
                 <Badge v-if="activeTransferId" class="text-[10px] h-5 bg-orange-500/20 text-orange-400 light:bg-orange-100 light:text-orange-700">
@@ -1948,8 +1970,8 @@ async function sendMediaMessage() {
                   {{ $t('chat.marketingOptOut', 'Marketing Opt-out') }}
                 </Badge>
               </div>
-              <p class="text-[11px] text-white/50 light:text-gray-500">
-                {{ contactsStore.currentContact.phone_number }}
+              <p class="text-[11px] text-muted-foreground">
+                WhatsApp · {{ contactsStore.currentContact.phone_number }}
               </p>
             </div>
           </div>
@@ -1961,22 +1983,8 @@ async function sendMediaMessage() {
               :contact-name="contactsStore.currentContact.name || contactsStore.currentContact.phone_number"
               :whatsapp-account="selectedAccount"
             />
-            <Tooltip v-if="canAssignContacts">
-              <TooltipTrigger as-child>
-                <Button variant="ghost" size="icon" class="h-8 w-8 text-white/50 hover:text-white hover:bg-white/[0.08] light:text-gray-500 light:hover:text-gray-900 light:hover:bg-gray-100" @click="isAssignDialogOpen = true">
-                  <UserPlus class="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t('chat.assignToAgent') }}</TooltipContent>
-            </Tooltip>
-            <Tooltip v-if="activeTransferId">
-              <TooltipTrigger as-child>
-                <Button variant="ghost" size="icon" class="h-8 w-8 text-white/50 hover:text-white hover:bg-white/[0.08] light:text-gray-500 light:hover:text-gray-900 light:hover:bg-gray-100" :disabled="isResuming" @click="resumeChatbot">
-                  <Play class="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t('chat.resumeChatbot') }}</TooltipContent>
-            </Tooltip>
+            <Button v-if="canAssignContacts" variant="outline" class="inbox-assign" @click="isAssignDialogOpen = true">{{ $t('workspace.inbox.assign') }}</Button>
+            <Button v-if="authStore.hasPermission('chat', 'write') && contactsStore.currentContact.last_message_at" :disabled="savingResolution" @click="changeResolution">{{ $t(contactsStore.currentContact.resolved ? 'workspace.inbox.reopen' : 'workspace.inbox.resolve') }}</Button>
             <!-- Custom Action Buttons -->
             <Tooltip v-for="action in customActions" :key="action.id">
               <TooltipTrigger as-child>
@@ -1993,43 +2001,6 @@ async function sendMediaMessage() {
               </TooltipTrigger>
               <TooltipContent>{{ action.name }}</TooltipContent>
             </Tooltip>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  id="notes-button"
-                  class="h-8 w-8 relative text-white/50 hover:text-white hover:bg-white/[0.08] light:text-gray-500 light:hover:text-gray-900 light:hover:bg-gray-100"
-                  :class="isNotesPanelOpen && 'bg-amber-500/10 text-amber-400 light:bg-amber-50 light:text-amber-600'"
-                  @click="isNotesPanelOpen = !isNotesPanelOpen"
-                >
-                  <StickyNote class="h-4 w-4" />
-                  <span
-                    v-if="notesStore.notes.length > 0 && !isNotesPanelOpen"
-                    id="notes-badge"
-                    class="absolute -top-0.5 -right-0.5 h-4 min-w-[16px] rounded-full bg-amber-500 text-[10px] text-white flex items-center justify-center px-1"
-                  >
-                    {{ notesStore.notes.length }}
-                  </span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t('chat.internalNotes') }}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  id="info-button"
-                  class="h-8 w-8 text-white/50 hover:text-white hover:bg-white/[0.08] light:text-gray-500 light:hover:text-gray-900 light:hover:bg-gray-100"
-                  :class="isInfoPanelOpen && 'bg-white/[0.08] text-white light:bg-gray-100 light:text-gray-900'"
-                  @click="isInfoPanelOpen = !isInfoPanelOpen"
-                >
-                  <Info class="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t('chat.contactInfo') }}</TooltipContent>
-            </Tooltip>
             <DropdownMenu>
               <DropdownMenuTrigger as-child>
                 <Button variant="ghost" size="icon" :aria-label="$t('workspace.inbox.actions')" class="h-8 w-8">
@@ -2038,6 +2009,7 @@ async function sendMediaMessage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuLabel>{{ $t('chat.contactOptions') }}</DropdownMenuLabel>
+                <DropdownMenuItem id="notes-button" @click="isNotesPanelOpen = !isNotesPanelOpen"><StickyNote class="mr-2 size-4" />{{ $t('chat.internalNotes') }} <span id="notes-badge" v-if="notesStore.notes.length">({{ notesStore.notes.length }})</span></DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem class="text-red-500 focus:text-red-500" @click="clearCurrentConversation">
                   <Trash2 class="mr-2 h-4 w-4" />
@@ -2056,7 +2028,7 @@ async function sendMediaMessage() {
                   <Play class="mr-2 h-4 w-4" />
                   <span>{{ $t('chat.resumeChatbot') }}</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem @click="isInfoPanelOpen = !isInfoPanelOpen">
+                <DropdownMenuItem id="info-button" @click="isInfoPanelOpen = !isInfoPanelOpen">
                   <Info class="mr-2 h-4 w-4" />
                   <span>{{ isInfoPanelOpen ? $t('chat.hideContactDetails') : $t('chat.viewContactDetails') }}</span>
                 </DropdownMenuItem>
@@ -2077,7 +2049,7 @@ async function sendMediaMessage() {
               :class="[
                 'rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap transition-all',
                 acct.name === selectedAccount
-                  ? 'bg-emerald-600 bg-[#123dff] text-white shadow-sm'
+                  ? 'bg-primary text-white shadow-sm'
                   : 'bg-white/[0.08] text-white/70 hover:text-white/90 hover:bg-white/[0.12] light:bg-gray-200 light:text-muted-foreground light:hover:text-gray-800 light:hover:bg-gray-300'
               ]"
               @click="switchAccount(acct.name)"
@@ -2096,17 +2068,17 @@ async function sendMediaMessage() {
           <Transition name="sticky-date">
             <div
               v-if="showStickyDate"
-              class="absolute top-2 left-1/2 -translate-x-1/2 z-10 px-3 py-1 bg-white/[0.08] light:bg-gray-200 backdrop-blur-sm rounded-full text-[11px] text-white/50 light:text-muted-foreground font-medium shadow-sm"
+              class="absolute top-2 left-1/2 -translate-x-1/2 z-10 px-3 py-1 bg-muted backdrop-blur-sm rounded-full text-[11px] text-white/50 light:text-muted-foreground font-medium shadow-sm"
             >
               {{ stickyDate }}
             </div>
           </Transition>
 
-          <ScrollArea :ref="(el: any) => messagesScroll.scrollAreaRef.value = el" class="h-full p-3 chat-background">
+          <ScrollArea :ref="(el: any) => messagesScroll.scrollAreaRef.value = el" data-testid="messages" class="h-full chat-background inbox-messages">
             <div class="space-y-2">
               <!-- Loading indicator for older messages -->
               <div v-if="contactsStore.isLoadingOlderMessages" class="flex justify-center py-2">
-                <div class="flex items-center gap-2 text-white/40 light:text-gray-500 text-sm">
+                <div class="flex items-center gap-2 text-muted-foreground text-sm">
                   <div class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
                   <span>{{ $t('chat.loadingOlderMessages') }}...</span>
                 </div>
@@ -2118,10 +2090,10 @@ async function sendMediaMessage() {
                 <!-- Date separator -->
                 <div
                   v-if="shouldShowDateSeparator(index)"
-                  class="flex items-center justify-center my-4"
+                  class="flex items-center justify-center mb-[14px]"
                   :data-date-separator="getDateLabel(message.created_at)"
                 >
-                  <div class="px-3 py-1 bg-white/[0.06] light:bg-gray-200 rounded-full text-[11px] text-white/40 light:text-muted-foreground font-medium">
+                  <div class="rounded-full bg-muted px-3 py-[3px] text-[12.5px] text-muted-foreground">
                     {{ getDateLabel(message.created_at) }}
                   </div>
                 </div>
@@ -2132,13 +2104,16 @@ async function sendMediaMessage() {
                   v-if="newMessagesCount > 0 && message.id === firstUnreadId"
                   class="flex items-center justify-center my-4"
                 >
-                  <div class="px-3 py-1 bg-white/[0.06] light:bg-gray-200 rounded-full text-[11px] text-white/40 light:text-muted-foreground font-medium">
+                  <div class="rounded-full bg-muted px-3 py-[3px] text-[12.5px] text-muted-foreground">
                     {{ newMessagesCount }} {{ newMessagesCount === 1 ? $t('chat.unreadMessage', 'unread message') : $t('chat.unreadMessages', 'unread messages') }}
                   </div>
                 </div>
 
               <!-- Message bubble -->
+              <ContextMenu>
+              <ContextMenuTrigger as-child>
               <div
+                data-testid="message"
                 :id="`message-${message.id}`"
                 :class="[
                   'flex group',
@@ -2492,6 +2467,12 @@ async function sendMediaMessage() {
                 </Button>
               </div>
             </div>
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem @select="replyToMessage(message)"><Reply class="mr-2 size-4" />{{ $t('chat.reply') }}</ContextMenuItem>
+                <ContextMenuItem v-if="getMessageContent(message)" @select="copyMessage(message)">{{ $t('common.copy') }}</ContextMenuItem>
+              </ContextMenuContent>
+              </ContextMenu>
             </template>
             <div ref="messagesEndRef" />
           </div>
@@ -2513,23 +2494,23 @@ async function sendMediaMessage() {
         <!-- Reply indicator -->
         <div
           v-if="contactsStore.replyingTo"
-          class="px-4 py-2 border-t border-border bg-white/[0.04] light:bg-gray-50 flex items-center justify-between"
+          class="px-4 py-2 border-t border-border bg-muted flex items-center justify-between"
         >
           <div class="flex-1 min-w-0">
-            <p class="text-xs font-medium text-white/50 light:text-gray-500">
+            <p class="text-xs font-medium text-muted-foreground">
               Replying to {{ contactsStore.replyingTo.direction === 'incoming' ? (contactsStore.currentContact?.profile_name || contactsStore.currentContact?.name || 'Customer') : 'Yourself' }}
             </p>
-            <p class="text-sm truncate text-white/70 light:text-gray-700">
+            <p class="text-sm truncate text-foreground">
               {{ getMessageContent(contactsStore.replyingTo) || '[Media]' }}
             </p>
           </div>
           <button class="w-6 h-6 rounded hover:bg-white/[0.08] light:hover:bg-gray-200 flex items-center justify-center shrink-0 transition-colors" @click="contactsStore.clearReplyingTo">
-            <X class="h-4 w-4 text-white/50 light:text-gray-500" />
+            <X class="h-4 w-4 text-muted-foreground" />
           </button>
         </div>
 
         <!-- Message Input -->
-        <div :class="composerExpanded ? 'fixed inset-0 z-[80] bg-background p-4 flex flex-col sm:p-6' : 'border-t border-border bg-card p-2 sm:p-3'">
+        <div :class="composerExpanded ? 'fixed inset-0 z-[80] bg-background p-4 flex flex-col sm:p-6' : 'inbox-compose-area'">
           <div v-if="composerExpanded" class="mb-4 flex items-center justify-between border-b border-gray-200 pb-4">
             <div>
               <h2 class="text-xl font-semibold text-foreground">Compose Message</h2>
@@ -2537,7 +2518,11 @@ async function sendMediaMessage() {
             </div>
             <Button type="button" variant="ghost" size="icon" @click="composerExpanded = false"><X class="h-5 w-5" /></Button>
           </div>
-          <form @submit.prevent="sendMessage" :class="['inbox-composer flex flex-wrap items-center gap-1 rounded-2xl border border-border bg-muted p-1.5 sm:gap-2 sm:p-2', composerExpanded && 'flex-1 items-start']">
+          <div v-if="!isServiceWindowExpired && !composerExpanded" class="quick-replies">
+            <button v-for="key in ['thanks', 'check', 'anything']" :key="key" type="button" @click="insertQuickReply(key)">{{ $t('workspace.inbox.' + key) }}</button>
+          </div>
+          <form @submit.prevent="sendMessage" class="inbox-composer" :class="{ 'expanded': composerExpanded }">
+            <div v-show="toolsOpen || composerExpanded" class="composer-tools" id="composer-tools">
             <button type="button" class="w-9 h-9 rounded-lg hover:bg-accent flex items-center justify-center transition-colors" :title="composerExpanded ? 'Exit full screen' : 'Full screen composer'" @click="composerExpanded = !composerExpanded">
               <Minimize2 v-if="composerExpanded" class="h-[18px] w-[18px] text-muted-foreground" />
               <Maximize2 v-else class="h-[18px] w-[18px] text-muted-foreground" />
@@ -2552,7 +2537,7 @@ async function sendMediaMessage() {
                   <Popover v-model:open="emojiPickerOpen">
                     <PopoverTrigger as-child>
                       <button type="button" class="w-9 h-9 rounded-lg hover:bg-white/[0.08] light:hover:bg-gray-200 flex items-center justify-center transition-colors">
-                        <Smile class="w-[18px] h-[18px] text-white/40 light:text-gray-500" />
+                        <Smile class="w-[18px] h-[18px] text-muted-foreground" />
                       </button>
                     </PopoverTrigger>
                     <PopoverContent side="top" align="start" class="w-auto p-0">
@@ -2595,7 +2580,7 @@ async function sendMediaMessage() {
             <Tooltip>
               <TooltipTrigger as-child>
                 <button type="button" class="w-9 h-9 rounded-lg hover:bg-white/[0.08] light:hover:bg-gray-200 flex items-center justify-center transition-colors" @click="openFilePicker">
-                  <Paperclip class="w-[18px] h-[18px] text-white/40 light:text-gray-500" />
+                  <Paperclip class="w-[18px] h-[18px] text-muted-foreground" />
                 </button>
               </TooltipTrigger>
               <TooltipContent>{{ $t('chat.attachFile') }}</TooltipContent>
@@ -2607,7 +2592,10 @@ async function sendMediaMessage() {
               class="hidden"
               @change="handleFileSelect"
             />
-            <textarea
+            </div>
+            <div class="composer-input">
+              <button type="button" class="tools-toggle" :aria-label="$t('workspace.inbox.tools')" :aria-expanded="toolsOpen" aria-controls="composer-tools" @click="toolsOpen = !toolsOpen"><MoreVertical class="size-4" /></button>
+              <textarea
               ref="messageInputRef"
               v-model="messageInput"
               :placeholder="$t('chat.typeMessage') + '...'"
@@ -2616,8 +2604,9 @@ async function sendMediaMessage() {
               @keydown.enter.exact.prevent="sendMessage"
               @input="autoResizeTextarea"
             />
-            <button type="submit" :aria-label="$t('workspace.inbox.send')" class="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50" :disabled="!messageInput.trim() || isSending">
-              <Send class="w-4 h-4 text-white" />
+            </div>
+            <button type="submit" :aria-label="$t('workspace.inbox.send')" class="composer-send" :disabled="!messageInput.trim() || isSending">
+              {{ $t('workspace.inbox.sendLabel') }}
             </button>
           </form>
         </div>
@@ -2930,19 +2919,56 @@ async function sendMediaMessage() {
 
 <style scoped>
 .inbox { position: relative; }
-.inbox-contacts { display: flex; flex: 0 0 clamp(290px, 29%, 350px); min-height: 0; flex-direction: column; }
+.inbox-contacts { display: flex; flex: 0 0 300px; min-height: 0; flex-direction: column; }
 .inbox-thread { display: flex; }
-.inbox-thread-header > :first-child { flex: 1 0 42%; }
-.inbox-filters { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
-.inbox-filters button { padding: 5px 12px; border-radius: 99px; color: hsl(var(--muted-foreground)); transition: background 150ms ease; }
+.inbox-thread-header > :first-child { flex: 1 1 auto; min-width: 0; }
+.inbox-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.inbox-filters button { padding: 6px 14px; border-radius: 99px; color: hsl(var(--muted-foreground)); transition: background 150ms ease; }
 .inbox-filters button:hover { background: hsl(var(--muted)); }
 .inbox-filters button[aria-pressed='true'] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
-.inbox-contact { display: flex; align-items: center; width: 100%; gap: 10px; padding: 9px; border-radius: 12px; text-align: start; transition: background 150ms ease; }
-.inbox-contact:hover, .inbox-contact[aria-current='true'] { background: hsl(var(--accent)); }
+.inbox-contact { display: flex; align-items: center; width: 100%; gap: 12px; padding: 12px; border-radius: 14px; text-align: start; transition: background 150ms ease; }
+.inbox-contact:hover, .inbox-contact[aria-current='true'] { background: hsl(var(--muted)); }
 .inbox-contact[aria-current='true'] :deep(.inbox-avatar) { background: hsl(var(--primary)); color: white; }
 .inbox-contact:focus-visible, .inbox-filters button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 
-@media (max-width: 1023px) {
+.inbox-list-heading { padding: 24px 20px 12px; }
+.inbox-list-heading h1 { line-height: 24px; }
+.inbox-list-heading > div:first-child button { height: 24px; }
+.inbox-list-heading .inbox-search { margin-top: 14px; height: 42px; border-radius: 99px; background: hsl(var(--muted)); border: 0; padding: 0 16px; }
+.inbox-thread-header { padding: 16px 24px; gap: 12px; }
+.inbox-thread-header > div:first-child { gap: 12px; }
+.inbox-thread-header .inbox-back { display: none; }
+.inbox-messages { padding: 24px; }
+.inbox-messages .chat-bubble { max-width: min(520px,78%); padding: 10px 14px; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.inbox-messages .chat-bubble-incoming { width: min(520px,78%); border-radius: 18px 18px 18px 6px; }
+.inbox-messages .chat-bubble-outgoing { border-radius: 18px 18px 6px 18px; }
+.inbox-messages .chat-bubble-time { float: none; top: auto; margin: 3px 0 0; justify-content: end; font-size: 11.5px; }
+.inbox-compose-area { padding: 0 24px 22px; background: hsl(var(--card)); }
+.quick-replies { display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 10px; }
+.quick-replies button { border: 1px solid hsl(var(--border)); color: hsl(var(--link)); border-radius: 99px; padding: 5px 13px; font-size: 12.5px; }
+.quick-replies button:hover { background: hsl(var(--muted)); }
+.inbox-composer { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.composer-tools { flex: 0 0 100%; display: flex; align-items: center; flex-wrap: wrap; padding: 4px; border: 1px solid hsl(var(--border)); border-radius: 14px; }
+.composer-input { min-width: 0; flex: 1; display: flex; align-items: center; min-height: 44px; padding: 0 10px 0 20px; border-radius: 22px; background: hsl(var(--muted)); }
+.composer-input:focus-within { outline: 2px solid hsl(var(--ring)); }
+.composer-input textarea { order: -1; min-width: 0; font-size: 13.5px; }
+.tools-toggle { padding: 7px; border-radius: 50%; color: hsl(var(--muted-foreground)); }
+.tools-toggle:hover { background: hsl(var(--accent)); }
+.composer-send { height: 44px; border-radius: 99px; padding: 0 26px; background: hsl(var(--primary)); color: white; font-weight: 600; }
+.composer-send:disabled { cursor: default; }
+.expanded { flex: 1; align-content: start; }
+.expanded .composer-input { align-items: start; }
+.expanded textarea { height: 50dvh; }
+@media (max-width:820px) {
+  .inbox-thread-header .inbox-back { display: inline-flex; }
+  .inbox-thread-header .inbox-assign { display: none; }
+  .inbox-thread-header { padding: 12px 16px; }
+  .inbox-messages { padding: 16px; }
+  .inbox-compose-area { padding: 0 16px max(16px,env(safe-area-inset-bottom)); }
+  .quick-replies { flex-wrap: nowrap; overflow-x: auto; }
+  .quick-replies button { flex: none; }
+  .inbox-list-heading { padding: 16px 16px 10px; }
+
   .inbox-contacts { flex: 1 1 100%; border: 0; }
   .inbox:not(.inbox-has-thread) .inbox-thread, .inbox-has-thread .inbox-contacts { display: none; }
   .inbox-detail-panel { position: absolute; z-index: 20; inset: 0 0 0 auto; max-width: 100%; }

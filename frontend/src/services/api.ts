@@ -188,7 +188,7 @@ export const accountsService = {
   list: () => api.get('/accounts')
 }
 
-export type ContactListView = 'all' | 'mine' | 'unassigned'
+export type ContactListView = 'all' | 'mine' | 'unassigned' | 'resolved'
 
 export const contactsService = {
   list: (params?: { search?: string; page?: number; limit?: number; tags?: string; view?: ContactListView }) =>
@@ -197,6 +197,8 @@ export const contactsService = {
   create: (data: any) => api.post('/contacts', data),
   update: (id: string, data: any) => api.put(`/contacts/${id}`, data),
   delete: (id: string) => api.delete(`/contacts/${id}`),
+  setResolution: (id: string, resolved: boolean, through?: string) =>
+    api.put(`/contacts/${encodeURIComponent(id)}/resolution`, { resolved, through }),
   clearConversation: (id: string) => api.delete(`/contacts/${id}/conversation`),
   assign: (id: string, userId: string | null) =>
     api.put(`/contacts/${id}/assign`, { user_id: userId }),

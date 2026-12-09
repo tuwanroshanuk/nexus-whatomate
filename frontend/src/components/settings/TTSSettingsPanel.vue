@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmRemoval } from '@/composables/useConfirmation'
 import { computed, onMounted, ref } from 'vue'
 import { ttsService, ivrFlowsService, type TTSModelInfo, type TTSSettings, type TTSProviderStatus, type GoogleCloudTTSVoice } from '@/services/api'
 import { Button } from '@/components/ui/button'
@@ -108,7 +109,7 @@ async function uninstallModel(model: TTSModelInfo) {
     toast.error('Select another default voice and save it before uninstalling this model')
     return
   }
-  if (!window.confirm(`Uninstall ${model.name}? The ONNX model and its config file will be permanently removed from disk.`)) return
+  if (!await confirmRemoval(`Uninstall ${model.name}? The ONNX model and its config file will be permanently removed from disk.`)) return
   uninstalling.value = model.file
   try {
     const res = await ttsService.uninstallModel(model.file)
@@ -152,7 +153,7 @@ async function saveGoogleCloudCredentials() {
 }
 
 async function clearGoogleCloudCredentials() {
-  if (!confirm('Remove the saved Google Cloud TTS credentials? Cloud TTS nodes will stop working.')) return
+  if (!await confirmRemoval('Remove the saved Google Cloud TTS credentials? Cloud TTS nodes will stop working.')) return
   try {
     await ttsService.clearGoogleCloudCredentials()
     providers.value.google_cloud = { configured: false }
@@ -185,7 +186,7 @@ async function saveGeminiCredentials() {
 }
 
 async function clearGeminiCredentials() {
-  if (!confirm('Remove the saved Gemini TTS credential? Gemini nodes will stop working until another key is saved.')) return
+  if (!await confirmRemoval('Remove the saved Gemini TTS credential? Gemini nodes will stop working until another key is saved.')) return
   try {
     await ttsService.clearGeminiCredentials()
     providers.value.gemini.configured = false
@@ -254,12 +255,12 @@ onMounted(load)
   <div class="space-y-6">
     <div v-if="loading" class="flex justify-center py-12"><Loader2 class="h-6 w-6 animate-spin" /></div>
     <template v-else>
-      <div class="rounded-xl border border-white/[0.08] bg-white/[0.02] light:bg-white light:border-gray-200">
+      <div class="rounded-[22px] border border-border bg-card">
         <div class="p-6 pb-3">
           <div class="flex items-center justify-between">
             <div>
-              <h3 class="text-lg font-semibold text-white light:text-gray-900">Text-to-Speech Defaults</h3>
-              <p class="text-sm text-white/40 light:text-gray-500">Defaults apply to every IVR TTS node unless that node overrides them.</p>
+              <h3 class="text-lg font-semibold text-foreground">Text-to-Speech Defaults</h3>
+              <p class="text-sm text-muted-foreground">Defaults apply to every IVR TTS node unless that node overrides them.</p>
             </div>
             <Button variant="ghost" size="icon" @click="load"><RefreshCw class="h-4 w-4" /></Button>
           </div>
@@ -294,7 +295,7 @@ onMounted(load)
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem v-for="item in languages" :key="item[0]" :value="item[0]">{{ item[1] }}</SelectItem></SelectContent>
               </Select>
-              <p class="text-xs text-white/40 light:text-gray-500">The selected Piper voice determines the spoken language. This locale is retained for formatting and future language-aware rules.</p>
+              <p class="text-xs text-muted-foreground">The selected Piper voice determines the spoken language. This locale is retained for formatting and future language-aware rules.</p>
             </div>
           </div>
 
@@ -331,12 +332,12 @@ onMounted(load)
                   <SelectItem value="all_digits">All numbers digit-by-digit</SelectItem>
                 </SelectContent>
               </Select>
-              <p class="text-xs text-white/40 light:text-gray-500">Phone mode expands only 7–15 digit sequences. Example: 94741682210 → 9, 4, 7, 4, 1, 6, 8, 2, 2, 1, 0.</p>
+              <p class="text-xs text-muted-foreground">Phone mode expands only 7–15 digit sequences. Example: 94741682210 → 9, 4, 7, 4, 1, 6, 8, 2, 2, 1, 0.</p>
             </div>
             <div class="space-y-2">
               <Label>Speech speed · {{ speedLabel }}</Label>
               <Input type="number" step="0.05" min="0.5" max="2" v-model.number="settings.length_scale" />
-              <p class="text-xs text-white/40 light:text-gray-500">Piper length scale: lower is faster, higher is slower. Default 1.0.</p>
+              <p class="text-xs text-muted-foreground">Piper length scale: lower is faster, higher is slower. Default 1.0.</p>
             </div>
           </div>
 
@@ -351,11 +352,11 @@ onMounted(load)
         </div>
       </div>
 
-      <div class="rounded-xl border border-white/[0.08] bg-white/[0.02] light:bg-white light:border-gray-200">
+      <div class="rounded-[22px] border border-border bg-card">
         <div class="p-6 pb-3 flex items-start justify-between gap-3">
           <div>
-            <div class="flex items-center gap-2"><Cloud class="h-5 w-5 text-primary" /><h3 class="text-lg font-semibold text-white light:text-gray-900">External TTS · Google Cloud</h3></div>
-            <p class="text-sm text-white/40 light:text-gray-500 mt-1">Use Legacy Standard/WaveNet, Neural2, Studio and Chirp 3 HD voices through Cloud Text-to-Speech.</p>
+            <div class="flex items-center gap-2"><Cloud class="h-5 w-5 text-primary" /><h3 class="text-lg font-semibold text-foreground">External TTS · Google Cloud</h3></div>
+            <p class="text-sm text-muted-foreground mt-1">Use Legacy Standard/WaveNet, Neural2, Studio and Chirp 3 HD voices through Cloud Text-to-Speech.</p>
           </div>
           <span class="text-xs px-2 py-1 border" :class="providers.google_cloud.configured ? 'text-primary border-primary/30 bg-primary/10' : 'text-muted-foreground'">{{ providers.google_cloud.configured ? `Connected · ${providers.google_cloud.project_id || 'Google Cloud'}` : 'Not configured' }}</span>
         </div>
@@ -382,11 +383,11 @@ onMounted(load)
         </div>
       </div>
 
-      <div class="rounded-xl border border-white/[0.08] bg-white/[0.02] light:bg-white light:border-gray-200">
+      <div class="rounded-[22px] border border-border bg-card">
         <div class="p-6 pb-3 flex items-start justify-between gap-3">
           <div>
-            <div class="flex items-center gap-2"><Cloud class="h-5 w-5 text-primary" /><h3 class="text-lg font-semibold text-white light:text-gray-900">External TTS · Gemini</h3></div>
-            <p class="text-sm text-white/40 light:text-gray-500 mt-1">Gemini API TTS with automatic multilingual speech, neural voices and natural-language style control. Gemini TTS has no free usage tier.</p>
+            <div class="flex items-center gap-2"><Cloud class="h-5 w-5 text-primary" /><h3 class="text-lg font-semibold text-foreground">External TTS · Gemini</h3></div>
+            <p class="text-sm text-muted-foreground mt-1">Gemini API TTS with automatic multilingual speech, neural voices and natural-language style control. Gemini TTS has no free usage tier.</p>
           </div>
           <span class="text-xs px-2 py-1 border" :class="providers.gemini.configured ? 'text-primary border-primary/30 bg-primary/10' : 'text-muted-foreground'">{{ providers.gemini.configured ? 'Configured' : 'Not configured' }}</span>
         </div>
@@ -411,10 +412,10 @@ onMounted(load)
         </div>
       </div>
 
-      <div class="rounded-xl border border-white/[0.08] bg-white/[0.02] light:bg-white light:border-gray-200">
+      <div class="rounded-[22px] border border-border bg-card">
         <div class="p-6 pb-3">
-          <h3 class="text-lg font-semibold text-white light:text-gray-900">Installed Piper Models</h3>
-          <p class="text-sm text-white/40 light:text-gray-500">{{ models.length }} model{{ models.length === 1 ? '' : 's' }} · {{ modelDir || 'configured model directory' }}</p>
+          <h3 class="text-lg font-semibold text-foreground">Installed Piper Models</h3>
+          <p class="text-sm text-muted-foreground">{{ models.length }} model{{ models.length === 1 ? '' : 's' }} · {{ modelDir || 'configured model directory' }}</p>
         </div>
         <div class="p-6 pt-3 space-y-2">
           <div v-for="model in models" :key="model.file" class="flex items-center justify-between border rounded-lg px-3 py-2">
@@ -441,10 +442,10 @@ onMounted(load)
         </div>
       </div>
 
-      <div class="rounded-xl border border-white/[0.08] bg-white/[0.02] light:bg-white light:border-gray-200">
+      <div class="rounded-[22px] border border-border bg-card">
         <div class="p-6 pb-3">
-          <h3 class="text-lg font-semibold text-white light:text-gray-900">Download Piper Model</h3>
-          <p class="text-sm text-white/40 light:text-gray-500">Install an ONNX voice from HTTPS. Piper voices are commonly hosted on Hugging Face. Downloaded files are saved in the configured model directory.</p>
+          <h3 class="text-lg font-semibold text-foreground">Download Piper Model</h3>
+          <p class="text-sm text-muted-foreground">Install an ONNX voice from HTTPS. Piper voices are commonly hosted on Hugging Face. Downloaded files are saved in the configured model directory.</p>
         </div>
         <div class="p-6 pt-3 space-y-3">
           <div class="grid md:grid-cols-2 gap-3">

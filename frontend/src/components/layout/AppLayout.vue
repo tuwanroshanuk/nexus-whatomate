@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
+import { useMediaQuery, useStorage } from '@vueuse/core'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -26,9 +26,10 @@ useI18n() // Enable $t() in template
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
-const sidebarCollapsed = ref(false)
-const desktop = useMediaQuery('(min-width: 768px)')
+const sidebarCollapsed = useStorage('codait-sidebar-collapsed', false)
+const desktop = useMediaQuery('(min-width: 821px)')
 const isCollapsed = computed(() => desktop.value && sidebarCollapsed.value)
+const isThread = computed(() => route.name === 'chat-conversation' && !!route.params.contactId)
 const isMobileMenuOpen = ref(false)
 watch(() => route.path, () => { isMobileMenuOpen.value = false })
 watch(desktop, (isDesktop) => { if (isDesktop) isMobileMenuOpen.value = false })
@@ -89,6 +90,7 @@ const navSections = computed(() => {
   return navigationSections
     .map(section => ({
       ...section,
+      pinBottom: section.pinBottom,
       items: filterItems(section.items)
     }))
     .filter(section => section.items.length > 0)
@@ -103,8 +105,7 @@ const handleLogout = async () => {
 <template>
   <div class="workspace-shell flex h-dvh bg-background" @keydown.esc="isMobileMenuOpen = false">
     <a href="#main-content" class="skip-link">{{ $t('nav.skipToMain') }}</a>
-    <header class="workspace-mobile-header">
-      <RouterLink to="/" class="text-foreground"><CodaitBrand /></RouterLink>
+    <header v-if="!isMobileMenuOpen && !isThread" class="workspace-mobile-header">
       <Button
         variant="ghost"
         size="icon"
@@ -131,27 +132,19 @@ const handleLogout = async () => {
         <RouterLink to="/" class="workspace-brand-link" @click="isMobileMenuOpen = false">
           <CodaitBrand :compact="isCollapsed" />
         </RouterLink>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="workspace-sidebar-toggle hidden md:inline-flex"
-          :aria-label="isCollapsed ? $t('nav.expandSidebar') : $t('nav.collapseSidebar')"
-          :aria-expanded="!isCollapsed"
-          @click="sidebarCollapsed = !sidebarCollapsed"
-        >
-          <ChevronRight v-if="isCollapsed" />
-          <ChevronLeft v-else />
-        </Button>
+        <button v-if="!desktop" type="button" class="grid size-9 place-items-center rounded-full hover:bg-white/15" :aria-label="$t('workspace.closeNavigation')" @click="isMobileMenuOpen = false"><X class="size-5" /></button>
+
       </div>
 
       <OrganizationSwitcher :collapsed="isCollapsed" />
 
       <ScrollArea orientation="vertical" class="min-h-0 flex-1">
         <nav class="workspace-navigation" :aria-label="$t('workspace.navigation')">
-          <section v-for="section in navSections" :key="section.label" class="workspace-nav-group">
+          <section v-for="section in navSections.filter(group => !group.pinBottom || group.items.some(item => item.active && item.children?.length))" :key="section.label" class="workspace-nav-group">
             <h2 v-if="section.label && !isCollapsed" class="workspace-nav-label">{{ $t(section.label) }}</h2>
             <div v-for="item in section.items" :key="item.path">
               <RouterLink
+                v-if="!section.pinBottom"
                 :to="item.path"
                 class="workspace-nav-link"
                 :data-active="item.active"
@@ -179,10 +172,22 @@ const handleLogout = async () => {
           </section>
         </nav>
       </ScrollArea>
+      <nav class="workspace-account" :aria-label="$t('userMenu.myAccount')">
+        <button v-if="desktop" type="button" class="workspace-nav-link w-full" :aria-expanded="!isCollapsed" :aria-label="isCollapsed ? $t('nav.expandSidebar') : $t('nav.collapseSidebar')" @click="sidebarCollapsed = !sidebarCollapsed">
+          <component :is="isCollapsed ? ChevronRight : ChevronLeft" class="size-[18px]" />
+          <span v-if="!isCollapsed">{{ isCollapsed ? $t('workspace.expand') : $t('workspace.collapse') }}</span>
+        </button>
+        <template v-for="section in navSections.filter(group => group.pinBottom)" :key="section.label">
+          <RouterLink v-for="item in section.items" :key="item.path" :to="item.path" class="workspace-nav-link" :data-active="item.active" :aria-label="$t(item.name)">
+            <component :is="item.icon" class="size-[18px]" />
+            <span v-if="!isCollapsed">{{ $t(item.name) }}</span>
+          </RouterLink>
+        </template>
+      </nav>
       <UserMenu :collapsed="isCollapsed" @logout="handleLogout" />
     </aside>
 
-    <main id="main-content" class="workspace-main min-w-0 flex-1 overflow-hidden bg-background" :inert="isMobileMenuOpen">
+    <main id="main-content" :class="{ 'is-thread': isThread }" class="workspace-main min-w-0 flex-1 overflow-hidden bg-background" :inert="isMobileMenuOpen">
       <RouterView v-slot="{ Component, route: viewRoute }">
         <Transition name="page" mode="out-in">
           <component :is="Component" :key="viewRoute.meta.stableKey ? String(viewRoute.name) : viewRoute.path" />

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowUpRight, ArrowDownLeft, Phone, PhoneMissed, PhoneForwarded, Users, Contact, Workflow } from 'lucide-vue-next'
+import { ArrowUpRight, Phone, PhoneMissed, PhoneForwarded, Users, Contact, Workflow } from 'lucide-vue-next'
 import { api } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { Button } from '@/components/ui/button'
@@ -56,7 +56,8 @@ watch(() => [props.from, props.to, refresh.value] as const, async ([from, to], _
 const ratio = (value: number, total: number) => total > 0 ? value / total : 0
 const formatRatio = (value: number) => n(value, { style: 'percent', maximumFractionDigits: 1 })
 const pendingRatio = computed(() => overview.value ? ratio(overview.value.unread_conversations, overview.value.conversations) : 0)
-const agentRatio = computed(() => overview.value ? ratio(overview.value.sent_by_agents, overview.value.outgoing) : 0)
+const outboundShare = computed(() => overview.value ? ratio(overview.value.outgoing, overview.value.outgoing + overview.value.incoming) : 0)
+const systemShare = computed(() => overview.value ? ratio(overview.value.outgoing - overview.value.sent_by_agents, overview.value.outgoing) : 0)
 const usageRows = computed(() => [
   { key: 'contacts', count: overview.value?.contacts ?? 0, icon: Contact },
   { key: 'members', count: overview.value?.workspace_members ?? 0, icon: Users },
@@ -92,21 +93,19 @@ const callRows = computed(() => [
 
     <section class="overview-card">
       <h2>{{ t('workspace.overview.messageSplit') }}</h2>
-      <div class="my-5 grid gap-2 sm:grid-cols-2">
-        <div class="overview-pill">
-          <ArrowUpRight class="size-4" aria-hidden="true" />
-          <span>{{ t('workspace.overview.outgoing') }}</span><strong>{{ n(overview.outgoing) }}</strong>
-        </div>
-        <div class="overview-pill overview-pill-muted">
-          <ArrowDownLeft class="size-4" aria-hidden="true" />
-          <span>{{ t('workspace.overview.incoming') }}</span><strong>{{ n(overview.incoming) }}</strong>
-        </div>
+      <div class="split-pills">
+        <span class="split-out" :style="{ flexGrow: outboundShare }" :title="t('workspace.overview.outgoing') + ' · ' + n(overview.outgoing)">
+          <span class="sr-only">{{ t('workspace.overview.outgoing') }}</span>{{ formatRatio(outboundShare) }}
+        </span>
+        <span class="split-in" :style="{ flexGrow: 1 - outboundShare }" :title="t('workspace.overview.incoming') + ' · ' + n(overview.incoming)">
+          <span class="sr-only">{{ t('workspace.overview.incoming') }}</span>{{ formatRatio(ratio(overview.incoming, overview.outgoing + overview.incoming)) }}
+        </span>
       </div>
       <div class="flex items-center justify-between gap-2">
-        <span>{{ t('workspace.overview.agentShare') }}</span><strong>{{ formatRatio(agentRatio) }}</strong>
+        <span>{{ t('workspace.overview.systemShare') }}</span><strong>{{ formatRatio(systemShare) }}</strong>
       </div>
-      <progress class="overview-progress mt-2" :value="agentRatio" max="1" :aria-label="t('workspace.overview.agentShare')" />
-      <div class="mt-5 grid grid-cols-2 gap-2">
+      <progress class="overview-progress mt-2" :value="systemShare" max="1" :aria-label="t('workspace.overview.systemShare')" />
+      <div class="split-legend">
         <div><p class="overview-label">{{ t('workspace.overview.agentMessages') }}</p><strong>{{ n(overview.sent_by_agents) }}</strong></div>
         <div><p class="overview-label">{{ t('workspace.overview.automatedMessages') }}</p><strong>{{ n(overview.outgoing - overview.sent_by_agents) }}</strong></div>
       </div>
@@ -114,15 +113,15 @@ const callRows = computed(() => [
 
     <section class="overview-card">
       <h2>{{ t('workspace.overview.pending') }}</h2>
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="pending-summary">
         <p class="overview-number">{{ n(overview.unread_conversations) }}</p>
         <span class="overview-tag">{{ t('workspace.overview.unread') }}</span>
       </div>
       <div class="overview-dots" aria-hidden="true">
-        <i v-for="dot in 56" :key="dot" :class="{ filled: dot <= Math.round(pendingRatio * 56) }"></i>
+        <i v-for="dot in 56" :key="dot" :class="{ filled: dot <= Math.round((overview.conversations ? 1 - pendingRatio : 0) * 56) }"></i>
       </div>
       <div class="overview-label flex justify-between gap-2">
-        <span>{{ t('workspace.overview.unreadShare', { share: formatRatio(pendingRatio) }) }}</span>
+        <span>{{ t('workspace.overview.readShare', { share: formatRatio(overview.conversations ? 1 - pendingRatio : 0) }) }}</span>
         <span>{{ t('workspace.overview.conversationCount', { count: n(overview.conversations) }) }}</span>
       </div>
     </section>
@@ -139,7 +138,7 @@ const callRows = computed(() => [
     </section>
 
     <section class="overview-card">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="overview-card-heading">
         <h2>{{ t('workspace.overview.review') }}</h2>
         <RouterLink v-if="canChat" to="/chat?view=unassigned" class="overview-link">{{ t('workspace.overview.openQueue') }}</RouterLink>
       </div>
@@ -155,118 +154,58 @@ const callRows = computed(() => [
 
     <section class="overview-card">
       <h2>{{ t('workspace.overview.glance') }}</h2>
-      <ul class="overview-rows">
+      <ul class="overview-rows usage-rows">
         <li v-for="row in usageRows" :key="row.key">
           <span class="overview-row-icon"><component :is="row.icon" class="size-4" aria-hidden="true" /></span>
           <span>{{ t('workspace.overview.' + row.key) }}</span>
           <strong>{{ n(row.count) }}</strong>
+          <progress class="overview-progress" :value="row.count" :max="Math.max(1, ...usageRows.map(item => item.count))" :aria-label="t('workspace.overview.' + row.key)" />
         </li>
       </ul>
     </section>
   </div>
 </template>
 
+
 <style scoped>
-.overview-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-}
-
-.overview-card {
-  position: relative;
-  min-width: 0;
-  padding: clamp(18px, 2vw, 26px);
-  border: 1px solid hsl(var(--border));
-  border-radius: 20px;
-  background: hsl(var(--card));
-  box-shadow: var(--surface-shadow);
-  animation: list-in 240ms ease-out both;
-}
-
-.overview-card h2 { font-size: 1rem; font-weight: 650; }
-.overview-hero {
-  display: flex;
-  flex-direction: column;
-  min-height: 225px;
-  border-color: transparent;
-  color: white;
-  background: radial-gradient(ellipse at top right, #3077e5, transparent 65%), #0a4fc4;
-}
-.overview-number {
-  margin-block: 12px;
-  font-size: clamp(2.1rem, 3.1vw, 3.25rem);
-  font-weight: 650;
-  letter-spacing: -.05em;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.overview-hero-footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border-top: 1px solid rgb(255 255 255 / .28);
-  margin-top: auto;
-  padding-top: 14px;
-  padding-inline-end: 42px;
-}
-.overview-go {
-  position: absolute;
-  inset-inline-end: 18px;
-  bottom: 16px;
-  display: grid;
-  width: 36px;
-  aspect-ratio: 1;
-  place-items: center;
-  border-radius: 50%;
-  color: white;
-  background: rgb(255 255 255 / .18);
-  transition: background 150ms ease;
-}
-.overview-go:hover { background: rgb(255 255 255 / .33); }
-.overview-pill {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 9px;
-  border-radius: 9px;
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-  font-size: .85rem;
-}
-.overview-pill-muted, .overview-tag, .overview-row-icon {
-  background: hsl(var(--muted));
-  color: hsl(var(--link));
-}
-.overview-pill strong, .overview-rows strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
-.overview-tag { padding: 4px 10px; border-radius: 99px; font-size: .8rem; }
-.overview-progress {
-  width: 100%;
-  height: 6px;
-  accent-color: hsl(var(--primary));
-  appearance: none;
-  border: 0;
-  border-radius: 99px;
-  background: hsl(var(--muted));
-}
-.overview-progress::-webkit-progress-bar { border-radius: 99px; background: hsl(var(--muted)); }
-.overview-progress::-webkit-progress-value { border-radius: 99px; background: hsl(var(--primary)); }
-.overview-progress::-moz-progress-bar { border-radius: 99px; background: hsl(var(--primary)); }
-.overview-label { color: hsl(var(--muted-foreground)); font-size: .85rem; }
-.overview-dots { display: grid; grid-template-columns: repeat(14, 1fr); gap: clamp(3px, .65vw, 8px); margin-block: 12px; }
-.overview-dots i { aspect-ratio: 1; max-width: 12px; border-radius: 50%; background: hsl(var(--border)); }
+.overview-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 20px; max-width: 1180px; }
+.overview-card { min-width: 0; border: 1px solid hsl(var(--border)); border-radius: 22px; padding: 28px; background: hsl(var(--card)); font-size: 13px; animation: list-in .45s ease-out both; }
+.overview-card h2 { font-size: 13px; font-weight: 700; margin-bottom: 20px; }
+.overview-card-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.overview-hero { display: flex; flex-direction: column; min-height: 260px; background: #0a4fc4; border-color: #0a4fc4; color: white; }
+.overview-number { font-size: 28px; font-weight: 700; line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.overview-hero-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 28px; border-top: 1px solid rgb(255 255 255 / .35); padding-top: 16px; }
+.overview-hero-footer strong { font-size: 20px; }
+.overview-go { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; align-self: start; margin-top: auto; border: 1px solid rgb(255 255 255 / .4); color: white; background: rgb(255 255 255 / .2); }
+.overview-go:hover { background: rgb(255 255 255 / .3); }
+.split-pills { display: flex; gap: 8px; margin-bottom: 30px; }
+.split-pills > span { display: flex; align-items: center; flex-basis: 0; min-width: 60px; height: 46px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 700; }
+.split-out { color: #244778; background: #bcd0f7; }
+.split-in { color: #49658e; background: #e8f0fd; }
+.split-legend { display: flex; gap: 24px; margin-top: 26px; }
+.split-legend > div { border-inline-start: 3px solid hsl(var(--primary)); padding-inline-start: 12px; }
+.split-legend > div + div { border-color: #8fb4ee; }
+.split-legend strong { font-size: 15px; font-weight: 600; }
+.overview-progress { display: block; width: 100%; height: 7px; appearance: none; border: 0; border-radius: 99px; background: hsl(var(--secondary)); overflow: hidden; }
+.overview-progress::-webkit-progress-bar { background: hsl(var(--secondary)); }
+.overview-progress::-webkit-progress-value { background: hsl(var(--primary)); border-radius: inherit; }
+.overview-progress::-moz-progress-bar { background: hsl(var(--primary)); border-radius: inherit; }
+.overview-tag { display: inline-block; margin-top: 14px; padding: 5px 14px; border-radius: 99px; background: hsl(var(--secondary)); font-size: 12.5px; }
+.overview-label { color: hsl(var(--muted-foreground)); font-size: 12px; }
+.overview-dots + .overview-label { font-size: 13px; }
+.overview-dots { display: grid; grid-template-columns: repeat(14,1fr); gap: 8px; margin: 26px 0 16px; }
+.overview-dots i { aspect-ratio: 1; border-radius: 50%; background: hsl(var(--border)); }
 .overview-dots .filled { background: hsl(var(--primary)); }
-.overview-rows { margin-top: 10px; }
-.overview-rows li { display: flex; align-items: center; gap: 10px; min-height: 45px; border-bottom: 1px solid hsl(var(--border)); }
-.overview-rows li:last-child { border-bottom: 0; }
-.overview-row-icon { display: grid; width: 31px; height: 31px; flex: none; place-items: center; border-radius: 10px; }
+.overview-rows li { display: flex; align-items: center; gap: 12px; padding: 16px 0; border-top: 1px solid hsl(var(--border)); }
+.overview-rows li:first-child { border: 0; padding-top: 4px; }
+.overview-rows strong { margin-inline-start: auto; font-weight: 600; }
+.overview-row-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 9px; color: hsl(var(--link)); background: hsl(var(--secondary)); }
+.usage-rows li { display: grid; grid-template-columns: 32px 1fr auto; gap: 0 12px; }
+.usage-rows .overview-row-icon { grid-row: span 2; }
+.usage-rows progress { grid-column: 2 / -1; margin-top: 6px; }
 .overview-link { color: hsl(var(--link)); }
 .overview-link:hover { text-decoration: underline; }
-@media (max-width: 1120px) {
-  .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 640px) {
-  .overview-grid { grid-template-columns: minmax(0, 1fr); }
-}
+@media (max-width:1100px) { .overview-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width:820px) { .overview-card { padding: 22px; } }
+@media (max-width:700px) { .overview-grid { grid-template-columns: minmax(0,1fr); } .overview-hero { min-height: 220px; } .overview-number { font-size: 26px; } }
 </style>

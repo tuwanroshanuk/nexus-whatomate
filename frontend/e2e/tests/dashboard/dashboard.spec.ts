@@ -9,7 +9,7 @@ test.describe('Dashboard', () => {
   })
 
   test('should display dashboard page', async ({ page }) => {
-    await expect(page.locator('h1')).toContainText('Dashboard')
+    await expect(page.locator('h1')).toHaveText(/Good (morning|afternoon|evening), .+|Dashboard/)
     await expect(page.getByText('Customizable analytics overview')).toBeVisible()
   })
 

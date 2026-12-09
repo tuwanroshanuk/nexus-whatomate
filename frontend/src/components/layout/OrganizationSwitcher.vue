@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { organizationsService } from '@/services/api'
 import { toast } from 'vue-sonner'
-import { Building2, Plus, Loader2 } from 'lucide-vue-next'
+import { Building2, Loader2 } from 'lucide-vue-next'
 
 const props = defineProps<{
   collapsed?: boolean
@@ -73,6 +73,11 @@ watch(() => authStore.user?.is_super_admin, async (superAdmin) => {
 const handleOrgChange = async (value: string | number | bigint | Record<string, any> | null) => {
   if (!value || typeof value !== 'string') return
 
+  if (value === 'create-organization' && canCreateOrg.value) {
+    isCreateDialogOpen.value = true
+    return
+  }
+
   if (isSuperAdmin.value) {
     // Super admins: set localStorage header and reload
     organizationsStore.selectOrganization(value)
@@ -119,66 +124,32 @@ const refreshOrgs = async () => {
 </script>
 
 <template>
-  <div v-if="shouldShowSwitcher" class="px-3 py-2">
-    <div v-if="!collapsed" class="space-y-1">
-      <div class="flex items-center justify-between">
-        <span class="px-1 text-[11px] font-medium tracking-wide text-white/80">
-          Organization
-        </span>
-        <Button
-          v-if="canCreateOrg"
-          variant="ghost"
-          size="icon"
-          class="h-6 w-6 text-white hover:bg-white/20 hover:text-white"
-          @click="isCreateDialogOpen = true"
-        >
-          <Plus class="h-3 w-3" />
-        </Button>
-      </div>
-      <Select
-        v-if="orgList.length > 0"
-        :model-value="currentOrgId"
-        @update:model-value="handleOrgChange"
-      >
-        <SelectTrigger class="h-9 border-white/20 bg-white/15 text-[13px] text-white hover:border-white/65" aria-label="Organization">
-          <SelectValue placeholder="Select organization" />
+  <div v-if="shouldShowSwitcher" class="workspace-org-wrap">
+    <div v-if="!collapsed">
+      <Select v-if="orgList.length || canCreateOrg" :model-value="currentOrgId" @update:model-value="handleOrgChange">
+        <SelectTrigger class="workspace-org-trigger" aria-label="Organization">
+          <span><small>{{ $t('workspace.organization') }}</small><SelectValue /></span>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem
-            v-for="org in orgList"
-            :key="org.id"
-            :value="org.id"
-          >
-            <div class="flex items-center gap-2">
-              <Building2 class="h-3.5 w-3.5 text-muted-foreground" />
-              <span>{{ org.name }}</span>
-            </div>
-          </SelectItem>
+          <SelectItem v-for="org in orgList" :key="org.id" :value="org.id">{{ org.name }}</SelectItem>
+          <SelectItem v-if="canCreateOrg" value="create-organization">{{ $t('organizations.createTitle') }}</SelectItem>
         </SelectContent>
       </Select>
-      <div v-else-if="organizationsStore.loading" class="px-1 text-[12px] text-white/80">
-        Loading...
-      </div>
-      <div v-else-if="organizationsStore.error" class="text-[12px] text-destructive px-1">
-        {{ organizationsStore.error }}
-      </div>
-      <div v-else class="px-1 text-[12px] text-white/80">
-        {{ authStore.user?.organization_name || 'No organizations found' }}
-      </div>
+      <div v-else class="workspace-org-trigger"><span><small>{{ $t('workspace.organization') }}</small>{{ organizationsStore.error || authStore.user?.organization_name || $t('common.loading') }}</span></div>
     </div>
 
-    <Select v-else-if="orgList.length" :model-value="currentOrgId" @update:model-value="handleOrgChange">
+    <Select v-else-if="orgList.length || canCreateOrg" :model-value="currentOrgId" @update:model-value="handleOrgChange">
       <SelectTrigger class="mx-auto size-9 border-white/20 bg-white/15 p-1.5 text-white hover:border-white/65" aria-label="Switch organization">
         <Building2 class="size-4 shrink-0" aria-hidden="true" />
       </SelectTrigger>
       <SelectContent position="popper">
         <SelectItem v-for="org in orgList" :key="org.id" :value="org.id">{{ org.name }}</SelectItem>
+        <SelectItem v-if="canCreateOrg" value="create-organization">{{ $t('organizations.createTitle') }}</SelectItem>
       </SelectContent>
     </Select>
   </div>
   <div v-else-if="authStore.user?.organization_name && !collapsed" class="workspace-organization">
-    <Building2 class="size-4 shrink-0" aria-hidden="true" />
-    <span class="truncate">{{ authStore.user.organization_name }}</span>
+    <span><small>{{ $t('workspace.organization') }}</small>{{ authStore.user.organization_name }}</span>
   </div>
 
   <!-- Create Org Dialog -->

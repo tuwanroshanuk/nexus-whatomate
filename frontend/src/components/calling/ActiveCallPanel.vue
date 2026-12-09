@@ -105,10 +105,10 @@ async function handleDecline(id: string) {
             <PhoneIncoming v-else class="size-5" aria-hidden="true" />
           </div>
           <div class="min-w-0 flex-1" aria-live="polite">
-            <p class="text-xs font-semibold text-muted-foreground">{{ statusText }}</p>
+            <p class="text-xs font-semibold text-white/85">{{ statusText }}</p>
             <h2 class="truncate text-lg font-semibold tracking-tight">{{ displayName }}</h2>
           </div>
-          <span v-if="store.isOnCall" class="rounded-full bg-muted px-3 py-1 font-mono text-sm">{{ formattedDuration }}</span>
+          <span v-if="store.isOnCall" class="rounded-full bg-white/15 px-3 py-1 font-mono text-sm">{{ formattedDuration }}</span>
         </div>
 
         <div v-if="store.isOnCall" class="flex flex-wrap justify-end gap-2 p-3">
@@ -168,7 +168,7 @@ async function handleDecline(id: string) {
   bottom: max(12px, env(safe-area-inset-bottom));
   width: min(360px, calc(100% - 24px));
   border: 1px solid hsl(var(--border));
-  border-radius: 20px;
+  border-radius: 22px;
   background: hsl(var(--popover));
   color: hsl(var(--popover-foreground));
   box-shadow: 0 12px 42px rgb(9 27 66 / .24);
@@ -177,10 +177,11 @@ async function handleDecline(id: string) {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 16px;
+  padding: 22px;
   border-bottom: 1px solid hsl(var(--border));
-  border-radius: 20px 20px 0 0;
-  background: hsl(var(--muted));
+  border-radius: 21px 21px 0 0;
+  background: #0a4fc4;
+  color: white;
 }
 .call-panel-icon {
   display: grid;
@@ -189,7 +190,7 @@ async function handleDecline(id: string) {
   height: 42px;
   place-items: center;
   border-radius: 50%;
-  background: hsl(var(--primary));
+  background: rgb(255 255 255 / .18);
   color: white;
 }
 .call-panel-ringing { animation: call-ring 1.8s ease-out infinite; }

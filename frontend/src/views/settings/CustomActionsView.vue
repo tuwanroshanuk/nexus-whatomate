@@ -205,7 +205,7 @@ onMounted(() => fetchActions())
     />
 
     <ScrollArea v-else class="flex-1">
-      <div class="p-6">
+      <div class="workspace-page-body">
         <div class="max-w-6xl mx-auto">
           <Card>
             <CardHeader>

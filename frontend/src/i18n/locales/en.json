@@ -33,7 +33,12 @@
       "flows": "Chatbot flows",
       "loadError": "Could not load the dashboard overview.",
       "retry": "Try again",
-      "widgets": "Your widgets"
+      "widgets": "Your widgets",
+      "morning": "Good morning, {name}",
+      "afternoon": "Good afternoon, {name}",
+      "evening": "Good evening, {name}",
+      "systemShare": "Automated messages",
+      "readShare": "{share} read"
     },
     "inbox": {
       "filters": "Conversation filters",
@@ -42,7 +47,18 @@
       "unassigned": "Unassigned",
       "search": "Search conversations",
       "actions": "Conversation actions",
-      "send": "Send message"
+      "send": "Send message",
+      "resolve": "Resolve",
+      "reopen": "Reopen",
+      "resolved": "Resolved",
+      "assign": "Assign",
+      "sendLabel": "Send",
+      "copyFailed": "Could not copy this message.",
+      "tools": "Message tools",
+      "thanks": "Thanks for reaching out!",
+      "check": "Let me check that for you.",
+      "anything": "Is there anything else I can help with?",
+      "resolutionError": "Could not update the conversation. Please try again."
     },
     "call": {
       "unknown": "Unknown caller",
@@ -52,7 +68,10 @@
       "declined": "Call declined",
       "routing": "Routing to the next available team member.",
       "declineFailed": "Unable to decline call"
-    }
+    },
+    "collapse": "Collapse",
+    "expand": "Expand",
+    "organization": "Organization"
   },
   "dateRange": {
     "selectRange": "Date Range",

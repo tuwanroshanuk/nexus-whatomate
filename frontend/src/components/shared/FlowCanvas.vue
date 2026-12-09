@@ -84,13 +84,17 @@ defineEmits<{
 @import '@vue-flow/controls/dist/style.css';
 @import '@vue-flow/minimap/dist/style.css';
 
+.flow-canvas { background: hsl(var(--muted)); }
+.flow-canvas .vue-flow__controls, .flow-canvas .vue-flow__minimap { overflow: hidden; border: 1px solid hsl(var(--border)); border-radius: 14px; background: hsl(var(--card)); box-shadow: var(--surface-shadow); }
+.flow-canvas .vue-flow__controls-button { background: hsl(var(--card)); color: hsl(var(--foreground)); fill: currentColor; border-color: hsl(var(--border)); }
+.flow-canvas .vue-flow__controls-button:hover { background: hsl(var(--accent)); }
 .vue-flow__edge-textbg {
   fill: transparent;
 }
 
 .selected-node {
   outline: none;
-  border-radius: 0.5rem;
+  border-radius: 16px;
   box-shadow:
     0 0 0 2px hsl(var(--background)),
     0 0 0 4px hsl(var(--primary)),

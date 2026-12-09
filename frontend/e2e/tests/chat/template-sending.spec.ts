@@ -117,6 +117,7 @@ test.describe('Template Sending', () => {
     const chatPage = new ChatPage(page)
     await chatPage.goto(contactId)
 
+    await chatPage.openMessageTools()
     await expect(chatPage.templatePickerButton).toBeVisible()
   })
 

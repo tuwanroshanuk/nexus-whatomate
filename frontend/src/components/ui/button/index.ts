@@ -4,7 +4,7 @@ import { cva } from "class-variance-authority"
 export { default as Button } from "./Button.vue"
 
 export const buttonVariants = cva(
-  "btn-press inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold transition-[background-color,color,border-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "btn-press inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-[13.5px] font-medium transition-[background-color,color,border-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -26,10 +26,10 @@ export const buttonVariants = cva(
         glass: "bg-card border border-border text-foreground hover:bg-accent",
       },
       size: {
-        "default": "h-9 px-4 py-2",
-        "xs": "h-7 rounded-md px-2",
-        "sm": "h-8 rounded-lg px-3 text-xs",
-        "lg": "h-11 rounded-lg px-8",
+        "default": "h-[38px] px-4 py-2",
+        "xs": "h-7 rounded-full px-2",
+        "sm": "h-8 rounded-full px-3 text-xs",
+        "lg": "h-11 rounded-full px-8",
         "icon": "h-9 w-9",
         "icon-sm": "size-8",
         "icon-lg": "size-10",

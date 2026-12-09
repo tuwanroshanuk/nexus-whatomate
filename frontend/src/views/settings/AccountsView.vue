@@ -293,7 +293,7 @@ async function confirmDelete() {
     </ErrorState>
 
     <ScrollArea v-else class="flex-1">
-      <div class="p-6">
+      <div class="workspace-page-body">
         <div>
           <Card>
             <CardHeader>
@@ -435,7 +435,7 @@ async function confirmDelete() {
               <Smartphone class="h-5 w-5 text-pink-400 light:text-pink-600" />
             </div>
 
-            <h3 class="text-base font-semibold text-white light:text-gray-900 group-hover:text-pink-400 light:group-hover:text-pink-600 transition-colors duration-200">
+            <h3 class="text-base font-semibold text-foreground group-hover:text-pink-400 light:group-hover:text-pink-600 transition-colors duration-200">
               {{ $t('accounts.coexistenceTitle') }}
             </h3>
             <p class="text-xs text-gray-400 light:text-gray-600 mt-2 flex-grow leading-relaxed">
@@ -464,7 +464,7 @@ async function confirmDelete() {
               <Network class="h-5 w-5 text-blue-400 light:text-blue-600" />
             </div>
 
-            <h3 class="text-base font-semibold text-white light:text-gray-900 group-hover:text-blue-400 light:group-hover:text-blue-600 transition-colors duration-200">
+            <h3 class="text-base font-semibold text-foreground group-hover:text-blue-400 light:group-hover:text-blue-600 transition-colors duration-200">
               {{ $t('accounts.classicTitle') }}
             </h3>
             <p class="text-xs text-gray-400 light:text-gray-600 mt-2 flex-grow leading-relaxed">

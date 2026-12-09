@@ -57,6 +57,7 @@ test.describe('Contact Metadata Panel', () => {
     await chatPage.goto(contactId)
 
     // Open contact info panel
+    await chatPage.openConversationActions()
     const infoBtn = page.locator('#info-button')
     await infoBtn.click()
 

@@ -1777,3 +1777,43 @@ func TestApp_ListContacts_InboxViews(t *testing.T) {
 		})
 	}
 }
+
+func TestApp_ConversationResolution(t *testing.T) {
+	app := &handlers.App{DB: testutil.SetupTestDB(t), Log: testutil.NopLogger()}
+	org := testutil.CreateTestOrganization(t, app.DB)
+	role := testutil.CreateAdminRole(t, app.DB, org.ID)
+	user := testutil.CreateTestUser(t, app.DB, org.ID, testutil.WithRoleID(&role.ID))
+	contact := testutil.CreateTestContact(t, app.DB, org.ID)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	require.NoError(t, app.DB.Model(contact).Update("last_message_at", now).Error)
+	set := func(resolved bool) {
+		req := testutil.NewJSONRequest(t, map[string]any{"resolved": resolved, "through": now})
+		testutil.SetAuthContext(req, org.ID, user.ID)
+		testutil.SetPathParam(req, "id", contact.ID.String())
+		require.NoError(t, app.SetConversationResolution(req))
+		require.Equal(t, fasthttp.StatusOK, testutil.GetResponseStatusCode(req))
+	}
+	list := func(view string) []handlers.ContactResponse {
+		req := testutil.NewGETRequest(t)
+		testutil.SetAuthContext(req, org.ID, user.ID)
+		testutil.SetQueryParam(req, "view", view)
+		require.NoError(t, app.ListContacts(req))
+		var resp struct {
+			Data struct{ Contacts []handlers.ContactResponse }
+		}
+		require.NoError(t, json.Unmarshal(testutil.GetResponseBody(req), &resp))
+		return resp.Data.Contacts
+	}
+	set(true)
+	require.Empty(t, list("all"))
+	require.Len(t, list(""), 1)
+	require.True(t, list("resolved")[0].Resolved)
+	set(false)
+	require.Empty(t, list("resolved"))
+	require.Len(t, list("all"), 1)
+	set(true)
+	require.NoError(t, app.DB.Model(contact).Update("last_message_at", now.Add(time.Second)).Error)
+	set(true) // A stale tab must not close a newer message.
+	require.Empty(t, list("resolved"))
+	require.Len(t, list("unassigned"), 1)
+}

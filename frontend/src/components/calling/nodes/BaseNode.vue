@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     label: string
     headerClass: string
@@ -12,21 +11,10 @@ const props = withDefaults(
   { hasInput: true },
 )
 
-const gradientMap: Record<string, string> = {
-  'bg-blue-600': 'from-blue-600 to-blue-500',
-  'bg-purple-600': 'from-purple-600 to-purple-500',
-  'bg-orange-600': 'from-orange-600 to-amber-500',
-  'bg-pink-600': 'from-pink-600 to-pink-500',
-  'bg-amber-600': 'from-amber-600 to-yellow-500',
-  'bg-red-600': 'from-red-600 to-rose-500',
-  'bg-cyan-600': 'from-cyan-600 to-cyan-500',
-}
-
-const headerGradient = computed(() => gradientMap[props.headerClass] || props.headerClass)
 </script>
 
 <template>
-  <div class="base-node relative bg-background border rounded-lg shadow-md hover:shadow-lg min-w-48 w-max max-w-sm overflow-visible transition-shadow duration-200">
+  <div class="base-node relative bg-card border border-border rounded-[16px] shadow-sm hover:border-primary/50 min-w-48 w-max max-w-sm overflow-visible transition-shadow duration-200">
     <!-- Input handle (top) -->
     <Handle
       v-if="hasInput !== false"
@@ -38,8 +26,8 @@ const headerGradient = computed(() => gradientMap[props.headerClass] || props.he
     />
 
     <!-- Header -->
-    <div :class="['px-3 py-2 rounded-t-lg text-white text-xs font-semibold flex items-center gap-2 overflow-hidden bg-gradient-to-r', headerGradient]">
-      <slot name="icon" />
+    <div class="flex items-center gap-2 px-3 pt-3 text-[13px] font-semibold text-foreground">
+      <span :class="['grid size-7 place-items-center rounded-lg text-white', headerClass]"><slot name="icon" /></span>
       <span class="truncate">{{ label }}</span>
     </div>
 

@@ -37,6 +37,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { widgetsService, type DashboardWidget, type WidgetData, type LayoutItem } from '@/services/api'
+import { useOrganizationsStore } from '@/stores/organizations'
 import { useAuthStore } from '@/stores/auth'
 import {
   MessageSquare,
@@ -77,6 +78,14 @@ import { useAppToast } from '@/composables/useAppToast'
 const { success, error: showError } = useAppToast()
 const { t } = useI18n()
 const authStore = useAuthStore()
+const organizations = useOrganizationsStore()
+const organizationName = computed(() => organizations.selectedOrganization?.name || authStore.user?.organization_name || organizations.myOrganizations.find(org => org.organization_id === authStore.user?.organization_id)?.name)
+const greeting = computed(() => {
+  const hour = new Date().getHours()
+  const period = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'
+  const name = authStore.user?.full_name?.trim().split(/\s+/)[0]
+  return name ? t('workspace.overview.' + period, { name }) : t('dashboard.title')
+})
 
 // Permission checks
 const canCreateWidget = computed(() => authStore.hasPermission('analytics', 'write'))
@@ -721,15 +730,27 @@ onMounted(() => {
       <div class="dashboard-content">
         <header class="dashboard-header">
           <div>
-            <h1 class="text-3xl font-bold tracking-tight">{{ $t('dashboard.title') }}</h1>
-            <p class="mt-1 text-muted-foreground">
-              {{ authStore.user?.organization_name
-                ? $t('workspace.overview.subtitle', { organization: authStore.user.organization_name })
+            <h1 class="text-[22px] leading-[1.2] font-bold tracking-tight">{{ greeting }}</h1>
+            <p class="mt-[2px] text-[13px] text-muted-foreground">
+              {{ organizationName
+                ? $t('workspace.overview.subtitle', { organization: organizationName })
                 : $t('dashboard.subtitle') }}
             </p>
           </div>
           <!-- Time Range Filter -->
           <div class="flex flex-wrap items-center gap-2">
+            <DateRangePicker
+              v-model:selected-range="selectedRange"
+              v-model:custom-date-range="customDateRange"
+              v-model:is-date-picker-open="isDatePickerOpen"
+              :format-date-range-display="formatDateRangeDisplay"
+              @apply-custom="applyCustomRange"
+            />
+          </div>
+        </header>
+
+        <DashboardOverview :from="overviewRange.from" :to="overviewRange.to" />
+        <div v-if="canCreateWidget || gridLayout.length" class="widget-tools">
             <Button v-if="canCreateWidget" variant="outline" size="sm" @click="openAddWidgetDialog" class="border-input bg-card text-foreground hover:bg-accent">
               <Plus class="h-4 w-4 mr-2" />
               {{ $t('dashboard.addWidget') }}
@@ -750,17 +771,7 @@ onMounted(() => {
               {{ isDragMode ? $t('common.done') : $t('dashboard.editLayout') }}
             </Button>
 
-            <DateRangePicker
-              v-model:selected-range="selectedRange"
-              v-model:custom-date-range="customDateRange"
-              v-model:is-date-picker-open="isDatePickerOpen"
-              :format-date-range-display="formatDateRangeDisplay"
-              @apply-custom="applyCustomRange"
-            />
-          </div>
-        </header>
-
-        <DashboardOverview :from="overviewRange.from" :to="overviewRange.to" />
+        </div>
         <h2 v-if="!isLoading && gridLayout.length" class="mt-8 mb-4 text-lg font-semibold tracking-tight">
           {{ $t('workspace.overview.widgets') }}
         </h2>
@@ -769,12 +780,12 @@ onMounted(() => {
         <div v-if="isLoading" class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <div v-for="i in 4" :key="i" class="rounded-xl border border-white/[0.08] bg-white/[0.02] p-6 light:bg-white light:border-gray-200">
             <div class="flex flex-row items-center justify-between space-y-0 pb-2">
-              <Skeleton class="h-4 w-24 bg-white/[0.08] light:bg-gray-200" />
-              <Skeleton class="h-10 w-10 rounded-lg bg-white/[0.08] light:bg-gray-200" />
+              <Skeleton class="h-4 w-24 bg-muted" />
+              <Skeleton class="h-10 w-10 rounded-lg bg-muted" />
             </div>
             <div class="pt-2">
-              <Skeleton class="h-8 w-20 mb-2 bg-white/[0.08] light:bg-gray-200" />
-              <Skeleton class="h-3 w-32 bg-white/[0.08] light:bg-gray-200" />
+              <Skeleton class="h-8 w-20 mb-2 bg-muted" />
+              <Skeleton class="h-3 w-32 bg-muted" />
             </div>
           </div>
         </div>
@@ -820,7 +831,7 @@ onMounted(() => {
 
               <div class="flex flex-row items-start justify-between space-y-0 pb-2">
                 <div class="flex-1">
-                  <span class="text-sm font-medium text-white/50 light:text-gray-500">
+                  <span class="text-sm font-medium text-muted-foreground">
                     {{ getWidgetById(item.i)!.name }}
                   </span>
                 </div>
@@ -856,9 +867,9 @@ onMounted(() => {
               </div>
 
               <div class="pt-2">
-                <div class="text-3xl font-bold text-white light:text-gray-900">
+                <div class="text-3xl font-bold text-foreground">
                   <template v-if="isWidgetDataLoading">
-                    <Skeleton class="h-8 w-20 bg-white/[0.08] light:bg-gray-200" />
+                    <Skeleton class="h-8 w-20 bg-muted" />
                   </template>
                   <template v-else>
                     <Transition name="counter-fade" mode="out-in">
@@ -866,7 +877,7 @@ onMounted(() => {
                     </Transition>
                   </template>
                 </div>
-                <div v-if="getWidgetById(item.i)!.show_change && widgetData[item.i]" class="flex items-center text-xs text-white/40 light:text-gray-500 mt-1">
+                <div v-if="getWidgetById(item.i)!.show_change && widgetData[item.i]" class="flex items-center text-xs text-muted-foreground mt-1">
                   <component
                     :is="widgetData[item.i]?.change > 0 ? TrendingUp : widgetData[item.i]?.change < 0 ? TrendingDown : Minus"
                     :class="[
@@ -894,7 +905,7 @@ onMounted(() => {
 
               <div class="flex flex-row items-center justify-between pb-2">
                 <div>
-                  <span class="text-sm font-medium text-white/50 light:text-gray-500">{{ getWidgetById(item.i)!.name }}</span>
+                  <span class="text-sm font-medium text-muted-foreground">{{ getWidgetById(item.i)!.name }}</span>
                   <p v-if="getWidgetById(item.i)!.description" class="text-xs text-white/30 light:text-gray-400 mt-0.5">{{ getWidgetById(item.i)!.description }}</p>
                 </div>
                 <div class="flex items-center gap-2">
@@ -927,7 +938,7 @@ onMounted(() => {
               </div>
               <div class="flex-1 min-h-0 pt-2">
                 <template v-if="isWidgetDataLoading">
-                  <Skeleton class="h-full w-full bg-white/[0.08] light:bg-gray-200" />
+                  <Skeleton class="h-full w-full bg-muted" />
                 </template>
                 <template v-else-if="(widgetData[item.i]?.chart_data?.length || 0) > 0 || (widgetData[item.i]?.data_points?.length || 0) > 0 || (widgetData[item.i]?.grouped_series?.datasets?.length || 0) > 0">
                   <Line v-if="getWidgetById(item.i)!.chart_type === 'line'" :data="getChartComponentData(getWidgetById(item.i)!)" :options="lineBarChartOptions" />
@@ -935,7 +946,7 @@ onMounted(() => {
                   <Pie v-else-if="getWidgetById(item.i)!.chart_type === 'pie'" :data="getChartComponentData(getWidgetById(item.i)!)" :options="pieChartOptions" />
                 </template>
                 <template v-else>
-                  <div class="h-full flex items-center justify-center text-white/40 light:text-gray-400">
+                  <div class="h-full flex items-center justify-center text-muted-foreground">
                     {{ $t('common.noData') }}
                   </div>
                 </template>
@@ -954,7 +965,7 @@ onMounted(() => {
 
               <div class="p-6 pb-3 flex flex-row items-center justify-between">
                 <div>
-                  <span class="text-sm font-medium text-white/50 light:text-gray-500">{{ getWidgetById(item.i)!.name }}</span>
+                  <span class="text-sm font-medium text-muted-foreground">{{ getWidgetById(item.i)!.name }}</span>
                   <p v-if="getWidgetById(item.i)!.description" class="text-xs text-white/30 light:text-gray-400 mt-0.5">{{ getWidgetById(item.i)!.description }}</p>
                 </div>
                 <div class="flex items-center gap-2">
@@ -971,21 +982,21 @@ onMounted(() => {
 
               <div class="flex-1 min-h-0 overflow-auto px-6 pb-6">
                 <template v-if="isWidgetDataLoading">
-                  <Skeleton class="h-full w-full bg-white/[0.08] light:bg-gray-200" />
+                  <Skeleton class="h-full w-full bg-muted" />
                 </template>
                 <!-- Grouped table (group_by set) -->
                 <template v-else-if="getWidgetById(item.i)!.group_by_field && widgetData[item.i]?.data_points?.length">
                   <table class="w-full">
                     <thead>
                       <tr class="border-b border-border">
-                        <th class="text-left py-2 text-xs font-medium text-white/40 light:text-gray-500 uppercase">{{ getWidgetById(item.i)!.group_by_field }}</th>
-                        <th class="text-right py-2 text-xs font-medium text-white/40 light:text-gray-500 uppercase">{{ $t('dashboard.count') }}</th>
+                        <th class="text-left py-2 text-xs font-medium text-muted-foreground uppercase">{{ getWidgetById(item.i)!.group_by_field }}</th>
+                        <th class="text-right py-2 text-xs font-medium text-muted-foreground uppercase">{{ $t('dashboard.count') }}</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr v-for="dp in widgetData[item.i]?.data_points" :key="dp.label" class="border-b border-white/[0.04] light:border-gray-100">
-                        <td class="py-2 text-sm text-white/70 light:text-gray-700">{{ dp.label }}</td>
-                        <td class="py-2 text-sm text-right text-white light:text-gray-900 font-medium">{{ dp.value }}</td>
+                        <td class="py-2 text-sm text-foreground">{{ dp.label }}</td>
+                        <td class="py-2 text-sm text-right text-foreground font-medium">{{ dp.value }}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -1008,8 +1019,8 @@ onMounted(() => {
                       </div>
                       <div class="flex-1 min-w-0">
                         <div class="flex items-center justify-between">
-                          <p class="text-sm font-medium truncate text-white light:text-gray-900">{{ row.label }}</p>
-                          <span class="text-xs text-white/40 light:text-gray-500 flex items-center gap-1 shrink-0">
+                          <p class="text-sm font-medium truncate text-foreground">{{ row.label }}</p>
+                          <span class="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
                             <Clock class="h-3 w-3" />
                             {{ formatTime(row.created_at) }}
                           </span>
@@ -1043,7 +1054,7 @@ onMounted(() => {
                   </div>
                 </template>
                 <template v-else>
-                  <div class="h-full flex items-center justify-center text-white/40 light:text-gray-400">
+                  <div class="h-full flex items-center justify-center text-muted-foreground">
                     {{ $t('common.noData') }}
                   </div>
                 </template>
@@ -1062,7 +1073,7 @@ onMounted(() => {
 
               <div class="p-6 pb-3 flex flex-row items-center justify-between">
                 <div>
-                  <span class="text-sm font-medium text-white/50 light:text-gray-500">{{ getWidgetById(item.i)!.name }}</span>
+                  <span class="text-sm font-medium text-muted-foreground">{{ getWidgetById(item.i)!.name }}</span>
                   <p v-if="getWidgetById(item.i)!.description" class="text-xs text-white/30 light:text-gray-400 mt-0.5">{{ getWidgetById(item.i)!.description }}</p>
                 </div>
                 <div class="flex items-center gap-2">
@@ -1105,7 +1116,7 @@ onMounted(() => {
       <DialogContent class="sm:max-w-[500px] bg-popover border-border text-popover-foreground">
         <DialogHeader>
           <DialogTitle>{{ isEditMode ? $t('dashboard.editWidget') : $t('dashboard.createWidget') }}</DialogTitle>
-          <DialogDescription class="text-white/50 light:text-gray-500">
+          <DialogDescription class="text-muted-foreground">
             {{ $t('dashboard.widgetDialogDesc') }}
           </DialogDescription>
         </DialogHeader>
@@ -1113,7 +1124,7 @@ onMounted(() => {
         <div class="space-y-4 py-4">
           <!-- Name -->
           <div class="space-y-2">
-            <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.widgetName') }} *</Label>
+            <Label class="text-foreground">{{ $t('dashboard.widgetName') }} *</Label>
             <Input
               v-model="widgetForm.name"
               :placeholder="$t('dashboard.widgetNamePlaceholder')"
@@ -1123,7 +1134,7 @@ onMounted(() => {
 
           <!-- Description -->
           <div class="space-y-2">
-            <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.widgetDescription') }}</Label>
+            <Label class="text-foreground">{{ $t('dashboard.widgetDescription') }}</Label>
             <Textarea
               v-model="widgetForm.description"
               :placeholder="$t('dashboard.widgetDescriptionPlaceholder')"
@@ -1134,7 +1145,7 @@ onMounted(() => {
 
           <!-- Data Source (hidden for shortcuts) -->
           <div v-if="widgetForm.display_type !== 'shortcuts'" class="space-y-2">
-            <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.dataSource') }} *</Label>
+            <Label class="text-foreground">{{ $t('dashboard.dataSource') }} *</Label>
             <Select :model-value="widgetForm.data_source" @update:model-value="(val) => widgetForm.data_source = String(val)">
               <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectDataSource')" />
@@ -1154,7 +1165,7 @@ onMounted(() => {
 
           <!-- Metric (hidden for shortcuts and table) -->
           <div v-if="widgetForm.display_type !== 'shortcuts' && widgetForm.display_type !== 'table'" class="space-y-2">
-            <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.metric') }}</Label>
+            <Label class="text-foreground">{{ $t('dashboard.metric') }}</Label>
             <Select :model-value="widgetForm.metric" @update:model-value="(val) => widgetForm.metric = String(val)">
               <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectMetric')" />
@@ -1169,7 +1180,7 @@ onMounted(() => {
 
           <!-- Display Type -->
           <div class="space-y-2">
-            <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.displayType') }}</Label>
+            <Label class="text-foreground">{{ $t('dashboard.displayType') }}</Label>
             <Select :model-value="widgetForm.display_type" @update:model-value="(val) => widgetForm.display_type = String(val)">
               <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectDisplayType')" />
@@ -1185,7 +1196,7 @@ onMounted(() => {
 
           <!-- Chart Type (visible when display type is chart) -->
           <div v-if="widgetForm.display_type === 'chart'" class="space-y-2">
-            <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.chartType') }}</Label>
+            <Label class="text-foreground">{{ $t('dashboard.chartType') }}</Label>
             <Select :model-value="widgetForm.chart_type" @update:model-value="(val) => widgetForm.chart_type = String(val)">
               <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectChartType')" />
@@ -1205,7 +1216,7 @@ onMounted(() => {
 
           <!-- Group By (visible when display type is chart or table, and data source is selected) -->
           <div v-if="(widgetForm.display_type === 'chart' || widgetForm.display_type === 'table') && widgetForm.data_source" class="space-y-2">
-            <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.groupBy') }}</Label>
+            <Label class="text-foreground">{{ $t('dashboard.groupBy') }}</Label>
             <Select :model-value="widgetForm.group_by_field || 'none'" @update:model-value="(val) => widgetForm.group_by_field = val === 'none' ? '' : String(val)">
               <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.noneTimeSeries')" />
@@ -1231,7 +1242,7 @@ onMounted(() => {
 
           <!-- Shortcuts selector (only for shortcuts display type) -->
           <div v-if="widgetForm.display_type === 'shortcuts'" class="space-y-2">
-            <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.selectShortcuts') }}</Label>
+            <Label class="text-foreground">{{ $t('dashboard.selectShortcuts') }}</Label>
             <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
               <label
                 v-for="(shortcut, key) in SHORTCUT_REGISTRY"
@@ -1248,7 +1259,7 @@ onMounted(() => {
                   <div :class="['h-8 w-8 rounded-lg bg-gradient-to-br flex items-center justify-center', shortcut.gradient]">
                     <component :is="shortcut.icon" class="h-4 w-4 text-white" />
                   </div>
-                  <span class="text-sm text-white/70 light:text-gray-700">{{ shortcut.label }}</span>
+                  <span class="text-sm text-foreground">{{ shortcut.label }}</span>
                 </div>
               </label>
             </div>
@@ -1257,13 +1268,13 @@ onMounted(() => {
           <!-- Filters (hidden for shortcuts) -->
           <div v-if="widgetForm.display_type !== 'shortcuts'" class="space-y-2">
             <div class="flex items-center justify-between">
-              <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.filters') }} ({{ widgetForm.filters.length }})</Label>
+              <Label class="text-foreground">{{ $t('dashboard.filters') }} ({{ widgetForm.filters.length }})</Label>
               <Button type="button" variant="outline" size="sm" @click.stop.prevent="addFilter" class="border-white/20 text-white hover:bg-white/10 light:border-gray-300 light:text-gray-700">
                 <Plus class="h-4 w-4 mr-1" />
                 {{ $t('dashboard.addFilter') }}
               </Button>
             </div>
-            <p v-if="!widgetForm.data_source && widgetForm.filters.length === 0" class="text-xs text-white/40 light:text-gray-500">
+            <p v-if="!widgetForm.data_source && widgetForm.filters.length === 0" class="text-xs text-muted-foreground">
               {{ $t('dashboard.selectDataSourceFirst') }}
             </p>
             <div v-for="(filter, index) in widgetForm.filters" :key="index" class="flex items-center gap-2">
@@ -1314,7 +1325,7 @@ onMounted(() => {
 
           <!-- Color (hidden for shortcuts and table) -->
           <div v-if="widgetForm.display_type !== 'shortcuts' && widgetForm.display_type !== 'table'" class="space-y-2">
-            <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.color') }}</Label>
+            <Label class="text-foreground">{{ $t('dashboard.color') }}</Label>
             <Select :model-value="widgetForm.color" @update:model-value="(val) => widgetForm.color = String(val)">
               <SelectTrigger class="bg-card border-input text-foreground">
                 <SelectValue :placeholder="$t('dashboard.selectColor')" />
@@ -1339,11 +1350,11 @@ onMounted(() => {
           <div class="flex items-center justify-between">
             <div v-if="widgetForm.display_type === 'number' || widgetForm.display_type === 'percentage'" class="flex items-center gap-2">
               <Switch v-model:checked="widgetForm.show_change" />
-              <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.showPercentChange') }}</Label>
+              <Label class="text-foreground">{{ $t('dashboard.showPercentChange') }}</Label>
             </div>
             <div class="flex items-center gap-2">
               <Switch v-model:checked="widgetForm.is_shared" />
-              <Label class="text-white/70 light:text-gray-700">{{ $t('dashboard.shareWithTeam') }}</Label>
+              <Label class="text-foreground">{{ $t('dashboard.shareWithTeam') }}</Label>
             </div>
           </div>
         </div>
@@ -1361,10 +1372,10 @@ onMounted(() => {
 
     <!-- Delete Confirmation Dialog -->
     <AlertDialog v-model:open="deleteDialogOpen">
-      <AlertDialogContent class="bg-[#141414] border-white/[0.08] light:bg-white light:border-gray-200">
+      <AlertDialogContent class="bg-popover border-border">
         <AlertDialogHeader>
-          <AlertDialogTitle class="text-white light:text-gray-900">{{ $t('dashboard.deleteWidgetTitle') }}</AlertDialogTitle>
-          <AlertDialogDescription class="text-white/60 light:text-gray-500">
+          <AlertDialogTitle class="text-foreground">{{ $t('dashboard.deleteWidgetTitle') }}</AlertDialogTitle>
+          <AlertDialogDescription class="text-muted-foreground">
             {{ $t('dashboard.deleteWidgetConfirm', { name: widgetToDelete?.name }) }}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -1383,9 +1394,7 @@ onMounted(() => {
 
 <style>
 .dashboard-content {
-  max-width: 1680px;
-  margin-inline: auto;
-  padding: clamp(18px, 3vw, 46px);
+  padding: 32px clamp(18px, 3.5vw, 48px) 48px;
 }
 .dashboard-header {
   display: flex;
@@ -1393,9 +1402,12 @@ onMounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 16px;
-  margin-bottom: 26px;
+  margin-bottom: 36px;
 }
 
+.dashboard-header [role="combobox"] { width: auto; min-width: 116px; height: 38px; }
+.widget-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+@media (max-width: 820px) { .dashboard-content { padding: 20px 16px 32px; } .dashboard-header { margin-bottom: 24px; } }
 @media (max-width: 1023px) {
   .dashboard-widget-grid {
     display: grid;

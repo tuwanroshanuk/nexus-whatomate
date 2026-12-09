@@ -71,7 +71,7 @@ async function changePassword() {
 
     <!-- Content -->
     <ScrollArea class="flex-1">
-      <div class="p-6 space-y-6 max-w-2xl mx-auto">
+      <div class="workspace-page-body space-y-6 max-w-2xl mx-auto">
         <!-- User Info -->
         <Card>
           <CardHeader>

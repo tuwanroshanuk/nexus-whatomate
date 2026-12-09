@@ -175,7 +175,7 @@ function getDisplayName(contact: Contact): string {
     />
 
     <ScrollArea v-else class="flex-1">
-      <div class="p-6">
+      <div class="workspace-page-body">
         <div>
           <Card>
             <CardHeader>

@@ -27,6 +27,7 @@ export interface Contact {
   last_message_preview?: string
   last_inbound_at?: string
   service_window_open?: boolean
+  resolved?: boolean
   unread_count: number
   assigned_user_id?: string
   whatsapp_account?: string
@@ -134,6 +135,8 @@ export const useContactsStore = defineStore('contacts', () => {
       // API returns { status: "success", data: { contacts: [...], total: number } }
       const data = response.data.data || response.data
       contacts.value = data.contacts || []
+      const latest = contacts.value.find(contact => contact.id === currentContact.value?.id)
+      if (latest && currentContact.value) Object.assign(currentContact.value, latest)
       contactsTotal.value = data.total ?? contacts.value.length
       contactsPage.value = 1
     } catch (error) {
@@ -310,6 +313,10 @@ export const useContactsStore = defineStore('contacts', () => {
       }
     }
     // Also update currentContact if it matches
+    if (currentContact.value?.id === message.contact_id && (!currentContact.value.last_message_at || message.created_at >= currentContact.value.last_message_at)) {
+      currentContact.value.last_message_at = message.created_at
+      currentContact.value.resolved = false
+    }
     if (currentContact.value && currentContact.value.id === message.contact_id && message.direction === 'incoming') {
       currentContact.value.last_inbound_at = message.created_at
       currentContact.value.service_window_open = true

@@ -58,7 +58,7 @@ func (a *App) sendDashboardOverview(r *fastglue.Request, start, end time.Time) e
 				WHERE contact_id = contacts.id AND organization_id = contacts.organization_id
 				AND direction = 'incoming' AND status != 'read' AND deleted_at IS NULL
 			)) AS unread_conversations,
-			COUNT(*) FILTER (WHERE last_message_at IS NOT NULL AND assigned_user_id IS NULL) AS unassigned_conversations
+			COUNT(*) FILTER (WHERE last_message_at IS NOT NULL AND assigned_user_id IS NULL AND (resolved_through IS NULL OR last_message_at > resolved_through)) AS unassigned_conversations
 		`).Scan(&stats)
 
 	calls := a.DB.Model(&models.CallLog{}).

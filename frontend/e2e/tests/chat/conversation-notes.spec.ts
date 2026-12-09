@@ -59,6 +59,7 @@ test.describe('Conversation Notes - UI', () => {
   })
 
   test('should show notes button when a contact is selected', async () => {
+    await chatPage.openConversationActions()
     await expect(chatPage.notesButton).toBeVisible()
   })
 
@@ -117,8 +118,8 @@ test.describe('Conversation Notes - UI', () => {
     await chatPage.goto(contactId)
     await chatPage.openNotesPanel()
 
-    page.on('dialog', dialog => dialog.accept())
     await chatPage.deleteNote(note.content)
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm' }).click()
 
     await chatPage.expectToast('Note deleted')
     await expect(chatPage.getNoteCard(note.content)).not.toBeVisible()
@@ -135,6 +136,7 @@ test.describe('Conversation Notes - UI', () => {
     await chatPage.goto(contactId)
     await chatPage.page.waitForTimeout(1000)
 
+    await chatPage.openConversationActions()
     await expect(chatPage.notesBadge).toBeVisible()
   })
 

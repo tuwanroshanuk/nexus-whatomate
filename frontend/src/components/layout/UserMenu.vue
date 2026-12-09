@@ -163,7 +163,7 @@ const handleLogout = () => {
 </script>
 
 <template>
-  <div class="border-t border-white/[0.08] light:border-gray-200 p-2">
+  <div class="workspace-profile">
     <Popover v-model:open="isUserMenuOpen">
       <PopoverTrigger as-child>
         <Button
@@ -174,9 +174,9 @@ const handleLogout = () => {
           ]"
           aria-label="User menu"
         >
-          <Avatar class="h-7 w-7 ring-2 ring-white/[0.1] light:ring-gray-200">
+          <Avatar class="size-[34px]">
             <AvatarImage :src="undefined" />
-            <AvatarFallback class="text-xs bg-gradient-to-br from-pink-500 to-pink-600 text-white">
+            <AvatarFallback class="profile-initials bg-white font-semibold text-[#0a4fc4]">
               {{ getInitials(authStore.user?.full_name || 'U') }}
             </AvatarFallback>
           </Avatar>
