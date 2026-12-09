@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import { useIntervalFn, usePreferredReducedMotion } from '@vueuse/core'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/services/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { toast } from 'vue-sonner'
-import { Loader2 } from 'lucide-vue-next'
+import { Loader2, Pause, Play } from 'lucide-vue-next'
 
 const { t } = useI18n()
 
@@ -24,6 +21,8 @@ const authStore = useAuthStore()
 
 const email = ref('')
 const password = ref('')
+const showPassword = ref(false)
+const showRecoveryHelp = ref(false)
 const isLoading = ref(false)
 const ssoProviders = ref<SSOProvider[]>([])
 
@@ -36,13 +35,39 @@ const providerIcons: Record<string, string> = {
   custom: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z'
 }
 
-// Dark-first: default is dark mode, light: prefix for light mode
-const providerColors: Record<string, string> = {
-  google: 'hover:bg-red-950 border-red-800 light:hover:bg-red-50 light:border-red-200',
-  microsoft: 'hover:bg-blue-950 border-blue-800 light:hover:bg-blue-50 light:border-blue-200',
-  github: 'hover:bg-gray-800 border-gray-600 light:hover:bg-gray-100 light:border-gray-300',
-  facebook: 'hover:bg-blue-950 border-blue-800 light:hover:bg-blue-50 light:border-blue-200',
-  custom: 'hover:bg-purple-950 border-purple-800 light:hover:bg-purple-50 light:border-purple-200'
+const slides = [
+  ['everyConversation', 'oneWorkspace', 'wholeTeam'],
+  ['reachCustomers', 'whereTheyAre'],
+  ['builtForCompany', 'companyOnly']
+]
+const currentSlide = ref(0)
+const previousSlide = ref(-1)
+const reducedMotion = usePreferredReducedMotion()
+const autoplay = ref(true)
+
+function selectSlide(index: number) {
+  if (index === currentSlide.value) return
+  previousSlide.value = currentSlide.value
+  currentSlide.value = index
+}
+
+const { pause, resume, isActive: isPlaying } = useIntervalFn(
+  () => selectSlide((currentSlide.value + 1) % slides.length),
+  4500,
+  { immediate: false }
+)
+
+watch([autoplay, reducedMotion], ([enabled, motion]) => {
+  if (enabled && motion !== 'reduce') {
+    resume()
+  } else {
+    pause()
+  }
+}, { immediate: true })
+
+function jumpToSlide(index: number) {
+  selectSlide(index)
+  if (isPlaying.value) resume()
 }
 
 onMounted(async () => {
@@ -64,15 +89,12 @@ onMounted(async () => {
 })
 
 const handleLogin = async () => {
-  if (!email.value || !password.value) {
-    toast.error(t('auth.enterEmailPassword'))
-    return
-  }
+  if (isLoading.value) return
 
   isLoading.value = true
 
   try {
-    await authStore.login(email.value, password.value)
+    await authStore.login(email.value.trim(), password.value)
     toast.success(t('auth.loginSuccess'))
 
     const redirect = route.query.redirect as string
@@ -92,97 +114,488 @@ const initiateSSO = (provider: string) => {
 </script>
 
 <template>
-  <div class="min-h-svh flex flex-col items-center justify-center bg-white px-6 py-12 gap-10">
-    <div class="w-full max-w-[500px] rounded-[17px] border border-[#d1d1d1] bg-white px-8 py-10 sm:px-14">
-      <div class="flex justify-center mb-8">
-        <img src="/nexus.svg" alt="Codait One" class="h-[34px] w-[34px]" />
-      </div>
-      <div class="text-center space-y-2.5">
-        <h1 class="text-2xl font-normal tracking-tight text-[#111111]">Sign In To Codait One</h1>
-        <p class="text-sm text-[#111111]">Innovate, Design, and Craft with Codait</p>
-        <p class="text-sm leading-5 text-[#111111]">Pioneering creative solutions through cutting-edge<br class="hidden sm:inline" /> technology and innovative design thinking.</p>
-      </div>
+  <main class="login-page">
+    <section class="login-main" aria-labelledby="login-heading">
+      <div class="login-content">
+        <div class="login-brand">
+          <span class="login-logo" aria-hidden="true"></span>
+          <span>Codait One<sup>™</sup></span>
+        </div>
+        <h1 id="login-heading">{{ t('auth.codaitLogin.welcome') }}</h1>
+        <p class="login-lead">{{ t('auth.codaitLogin.description') }}</p>
 
-      <form class="mt-11 space-y-3.5" @submit.prevent="handleLogin">
-        <div class="relative">
-          <svg class="pointer-events-none absolute left-0 top-2.5 h-4 w-4 stroke-[#747474]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M3 6.75h18v10.5H3zM3.5 7.25 12 13l8.5-5.75" />
-          </svg>
-          <Label for="email" class="sr-only">{{ $t('common.email') }}</Label>
-          <Input
-            id="email"
-            v-model="email"
-            type="email"
-            placeholder="@your email address"
-            :disabled="isLoading"
-            autocomplete="email"
-            class="h-10 rounded-none border-x-0 border-t-0 border-[#d8d8d8] pl-6 pr-1 text-sm shadow-none focus-visible:ring-0 focus-visible:border-[#123dff]"
-          />
-        </div>
-        <div class="relative">
-          <svg class="pointer-events-none absolute left-0 top-2.5 h-4 w-4 stroke-[#747474]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M6.5 10.5h11v9h-11zM8.5 10.5V7.75a3.5 3.5 0 0 1 7 0v2.75M12 14.25v2" />
-          </svg>
-          <Label for="password" class="sr-only">{{ $t('auth.password') }}</Label>
-          <Input
-            id="password"
-            v-model="password"
-            type="password"
-            placeholder="enter your password"
-            :disabled="isLoading"
-            autocomplete="current-password"
-            class="h-10 rounded-none border-x-0 border-t-0 border-[#d8d8d8] pl-6 pr-1 text-sm shadow-none focus-visible:ring-0 focus-visible:border-[#123dff]"
-          />
-        </div>
-        <div class="pt-6 flex items-center justify-center gap-10">
-          <Button type="submit" class="h-[35px] w-[110px] rounded-[5px] bg-[#123dff] text-white text-[13px] hover:bg-[#0029dc]" :disabled="isLoading">
-            <Loader2 v-if="isLoading" class="mr-2 h-3.5 w-3.5 animate-spin" />
-            Sign In
-          </Button>
-          <Button
-            v-if="ssoProviders.some((p) => p.provider === 'google')"
+        <form @submit.prevent="handleLogin">
+          <div class="login-field">
+            <label for="email">{{ t('auth.codaitLogin.emailAddress') }}</label>
+            <input
+              id="email"
+              v-model="email"
+              name="email"
+              type="email"
+              autocomplete="email"
+              :disabled="isLoading"
+              required
+            />
+          </div>
+          <div class="login-field">
+            <label for="password">{{ t('auth.password') }}</label>
+            <div class="login-password">
+              <input
+                id="password"
+                v-model="password"
+                name="password"
+                :type="showPassword ? 'text' : 'password'"
+                autocomplete="current-password"
+                :disabled="isLoading"
+                required
+              />
+              <button
+                class="login-toggle"
+                type="button"
+                aria-controls="password"
+                @click="showPassword = !showPassword"
+              >
+                {{ t(showPassword ? 'auth.codaitLogin.hide' : 'auth.codaitLogin.show') }}
+              </button>
+            </div>
+          </div>
+          <div class="login-recovery">
+            <button
+              class="login-link"
+              type="button"
+              aria-controls="recovery-help"
+              :aria-expanded="showRecoveryHelp"
+              @click="showRecoveryHelp = !showRecoveryHelp"
+            >
+              {{ t('auth.codaitLogin.forgotPassword') }}
+            </button>
+          </div>
+          <p v-show="showRecoveryHelp" id="recovery-help" class="login-help">
+            {{ t('auth.codaitLogin.recoveryHelp') }}
+          </p>
+          <button class="login-submit" type="submit" :disabled="isLoading">
+            <Loader2 v-if="isLoading" class="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+            {{ t(isLoading ? 'auth.codaitLogin.loggingIn' : 'auth.codaitLogin.logIn') }}
+          </button>
+        </form>
+
+        <div v-if="ssoProviders.length" class="login-sso">
+          <p>{{ t('auth.orContinueWith') }}</p>
+          <button
+            v-for="provider in ssoProviders"
+            :key="provider.provider"
+            class="login-provider"
             type="button"
-            variant="ghost"
-            class="justify-center gap-2 text-[13px] text-[#111111]"
-            @click="initiateSSO('google')"
+            :disabled="isLoading"
+            @click="initiateSSO(provider.provider)"
           >
-            <svg class="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="currentColor" d="M21.35 12.21c0-.64-.06-1.26-.16-1.85H12v3.5h5.25a4.49 4.49 0 0 1-1.95 2.95v2.27h3.16c1.85-1.7 2.89-4.21 2.89-6.87Z" />
-              <path fill="currentColor" d="M12 21.75c2.64 0 4.86-.88 6.48-2.38l-3.16-2.44c-.88.59-2 .94-3.32.94-2.55 0-4.71-1.72-5.48-4.04H3.26v2.5A9.79 9.79 0 0 0 12 21.75Z" />
-              <path fill="currentColor" d="M6.52 13.83A5.9 5.9 0 0 1 6.21 12c0-.64.11-1.26.31-1.83v-2.5H3.26A9.74 9.74 0 0 0 2.21 12c0 1.56.37 3.04 1.05 4.33l3.26-2.5Z" />
-              <path fill="currentColor" d="M12 6.13c1.44 0 2.73.49 3.75 1.47l2.81-2.81A9.43 9.43 0 0 0 12 2.25a9.79 9.79 0 0 0-8.74 5.42l3.26 2.5C7.29 7.85 9.45 6.13 12 6.13Z" />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path :d="providerIcons[provider.provider] || providerIcons.custom" />
             </svg>
-            Google Login
-          </Button>
+            {{ provider.provider === 'google' ? t('auth.codaitLogin.googleLogin') : provider.name }}
+          </button>
         </div>
-      </form>
 
-      <div v-if="ssoProviders.filter((p) => p.provider !== 'google').length > 0" class="pt-6 space-y-3">
-        <div class="relative my-2">
-          <Separator class="bg-gray-200" />
-          <span class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white px-2 text-xs text-gray-500">
-            {{ $t('auth.orContinueWith') }}
-          </span>
-        </div>
-        <Button
-          v-for="provider in ssoProviders.filter((p) => p.provider !== 'google')"
-          :key="provider.provider"
-          variant="outline"
-          class="w-full justify-start gap-3 border-gray-200 bg-white text-gray-700"
-          @click="initiateSSO(provider.provider)"
-        >
-          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-            <path :d="providerIcons[provider.provider] || providerIcons.custom" />
-          </svg>
-          {{ provider.name }}
-        </Button>
+        <p class="login-legal">{{ t('auth.codaitLogin.companyAccess') }}</p>
+        <RouterLink class="login-invite" to="/register">
+          {{ t('auth.codaitLogin.registerWithInvitation') }}
+        </RouterLink>
       </div>
+    </section>
 
-      <p class="mt-8 text-sm text-center text-gray-500">
-        New to Codait?
-        <RouterLink to="/register" class="text-[#123dff] hover:underline">Create an account</RouterLink>
-      </p>
-    </div>
-    <p class="text-xs text-gray-500">Read Codait Account Terms And Conditions</p>
-  </div>
+    <aside class="login-highlights" :aria-label="t('auth.codaitLogin.highlights')">
+      <div class="login-stage" :aria-live="isPlaying ? 'off' : 'polite'">
+        <p
+          v-for="(lines, index) in slides"
+          :key="index"
+          class="login-slide"
+          :class="{ 'is-current': currentSlide === index, 'is-leaving': previousSlide === index }"
+          :aria-hidden="currentSlide !== index"
+        >
+          <span v-for="(line, lineIndex) in lines" :key="line" :style="{ '--line': lineIndex }">
+            {{ t(`auth.codaitLogin.${line}`) }}
+          </span>
+        </p>
+      </div>
+      <div class="login-dots" role="group" :aria-label="t('auth.codaitLogin.slides')">
+        <button
+          v-for="(_, index) in slides"
+          :key="index"
+          type="button"
+          :aria-label="t('auth.codaitLogin.slide', { number: index + 1 })"
+          :aria-current="currentSlide === index ? 'true' : undefined"
+          @click="jumpToSlide(index)"
+        ></button>
+      </div>
+      <button
+        v-if="reducedMotion !== 'reduce'"
+        class="login-playback"
+        type="button"
+        :aria-label="t(autoplay ? 'auth.codaitLogin.pause' : 'auth.codaitLogin.play')"
+        @click="autoplay = !autoplay"
+      >
+        <Pause v-if="autoplay" :size="15" aria-hidden="true" />
+        <Play v-else :size="15" aria-hidden="true" />
+      </button>
+    </aside>
+  </main>
 </template>
+
+<style scoped>
+.login-page {
+  --login-bg: #fff;
+  --login-text: #1d2327;
+  --login-body: #101517;
+  --login-muted: #646970;
+  --login-line: #c9cbcd;
+  --login-button: #0a4fc4;
+  --login-button-hover: #083f9c;
+  --login-button-text: #fff;
+  --login-accent: #0a4fc4;
+  --login-logo: #000;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 24px;
+  min-height: 100svh;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: var(--login-bg);
+  color: var(--login-text);
+}
+
+.dark .login-page {
+  --login-bg: #101214;
+  --login-text: #f0f2f4;
+  --login-body: #e2e5e8;
+  --login-muted: #9aa1a8;
+  --login-line: #404447;
+  --login-button: #3b82f6;
+  --login-button-hover: #5b9bff;
+  --login-button-text: #06122b;
+  --login-accent: #77aaff;
+  --login-logo: #f0f2f4;
+  color-scheme: dark;
+}
+
+.login-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px clamp(24px, 6vw, 96px);
+}
+
+.login-content {
+  width: 100%;
+  max-width: 380px;
+  text-align: center;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 56px;
+  color: var(--login-logo);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+
+.login-brand sup {
+  position: relative;
+  top: .15em;
+  margin-inline-start: 2px;
+  font-size: .45em;
+  font-weight: 500;
+  vertical-align: top;
+}
+
+.login-logo {
+  width: 28px;
+  height: 28px;
+  background: currentColor;
+  mask: url('@/assets/codait-one-login.svg') center / contain no-repeat;
+}
+
+h1 {
+  margin-bottom: 12px;
+  font-size: clamp(24px, 2.4vw, 30px);
+  font-weight: 500;
+  letter-spacing: -.01em;
+  line-height: 1.15;
+}
+
+.login-lead {
+  margin-bottom: 40px;
+  color: var(--login-body);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.login-field {
+  margin-bottom: 28px;
+  text-align: start;
+}
+
+.login-field label {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--login-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.login-field input {
+  width: 100%;
+  height: 42px;
+  border-bottom: 1px solid var(--login-line);
+  border-radius: 0;
+  background: transparent;
+  font-size: 16px;
+}
+
+.login-field input:focus {
+  outline: none;
+  border-bottom-color: var(--login-accent);
+  box-shadow: 0 1px var(--login-accent);
+}
+
+.login-password {
+  position: relative;
+}
+
+.login-password input {
+  padding-inline-end: 76px;
+}
+
+.login-toggle {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 2px;
+  height: 40px;
+  padding-inline: 4px;
+  border-radius: 4px;
+  color: var(--login-accent);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.login-recovery {
+  margin-bottom: 28px;
+  text-align: end;
+}
+
+.login-link,
+.login-invite {
+  color: var(--login-accent);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.login-link {
+  min-height: 24px;
+}
+
+.login-help {
+  margin: -16px 0 20px;
+  color: var(--login-muted);
+  font-size: 13px;
+  text-align: end;
+}
+
+.login-submit,
+.login-provider {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 4px;
+}
+
+.login-submit {
+  min-height: 44px;
+  padding: 10px 16px;
+  background: var(--login-button);
+  color: var(--login-button-text);
+  font-weight: 500;
+}
+
+.login-submit:hover:enabled {
+  background: var(--login-button-hover);
+}
+
+.login-submit:disabled,
+.login-provider:disabled {
+  opacity: .7;
+}
+
+.login-content button:focus-visible,
+.login-content a:focus-visible {
+  outline: 2px solid var(--login-accent);
+  outline-offset: 3px;
+}
+
+.login-sso {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+  color: var(--login-muted);
+  font-size: 13px;
+}
+
+.login-provider {
+  min-height: 40px;
+  border: 1px solid var(--login-line);
+  color: var(--login-text);
+}
+
+.login-provider:hover:enabled {
+  background: color-mix(in srgb, var(--login-accent) 8%, var(--login-bg));
+}
+
+.login-legal {
+  margin-top: 32px;
+  color: var(--login-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.login-invite {
+  display: inline-block;
+  margin-top: 8px;
+}
+
+.login-highlights {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-inline: clamp(24px, 3.4vw, 52px);
+  overflow: hidden;
+  border-radius: 22px;
+  background:
+    radial-gradient(120% 70% at 100% 0%, #1c6fd1, transparent 55%),
+    radial-gradient(100% 60% at 0% 0%, #1a5f8f, transparent 55%),
+    linear-gradient(180deg, #0b3a8a, #041f5c 55%, #021445);
+}
+
+.login-stage {
+  display: grid;
+  margin-block: 24px clamp(60px, 9vh, 100px);
+}
+
+.login-slide {
+  grid-area: 1 / 1;
+  color: #d6e6ff;
+  font-size: clamp(34px, 4.6vw, 72px);
+  font-weight: 400;
+  letter-spacing: -.025em;
+  line-height: 1.08;
+}
+
+.login-slide span {
+  display: block;
+  opacity: 0;
+  transform: translateY(48px);
+}
+
+.login-slide.is-current span {
+  opacity: 1;
+  transform: none;
+  transition: opacity .8s ease, transform .9s cubic-bezier(.2, .8, .2, 1);
+  transition-delay: calc(var(--line) * .12s + .45s);
+}
+
+.login-slide.is-leaving span {
+  transform: translateY(-48px);
+  transition: opacity .3s ease, transform .4s ease;
+}
+
+.login-dots {
+  position: absolute;
+  bottom: 17px;
+  left: 50%;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  transform: translateX(-50%);
+}
+
+.login-dots button {
+  display: grid;
+  min-width: 24px;
+  height: 30px;
+  place-items: center;
+  padding-inline: 4px;
+  border-radius: 99px;
+}
+
+.login-dots button::after {
+  width: 9px;
+  height: 9px;
+  border-radius: inherit;
+  background: rgb(255 255 255 / 42%);
+  content: '';
+  transition: width .4s ease, background .4s ease;
+}
+
+.login-dots button[aria-current='true']::after {
+  width: 28px;
+  background: #fff;
+}
+
+.login-playback {
+  position: absolute;
+  inset-inline-end: 24px;
+  bottom: 17px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 4px;
+  color: #d6e6ff;
+}
+
+.login-highlights button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-slide.is-current span,
+  .login-slide.is-leaving span,
+  .login-dots button::after {
+    transition: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .login-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .login-main {
+    padding: 48px 20px 24px;
+  }
+
+  .login-brand {
+    margin-bottom: 36px;
+  }
+
+  .login-highlights {
+    min-height: 280px;
+  }
+
+  .login-slide {
+    font-size: 32px;
+  }
+
+  .login-stage {
+    margin-bottom: 56px;
+  }
+}
+</style>
