@@ -365,7 +365,7 @@ function formatTimeRemaining(deadline: string | undefined): string {
 
         <!-- Agent View (no tabs, just their transfers) -->
         <div v-else-if="!isAdminOrManager">
-          <div class="rounded-[22px] border border-border bg-card">
+          <div class="border border-border bg-card">
             <div class="p-6">
               <h3 class="text-lg font-semibold text-foreground">{{ $t('agentTransfers.myTransfers') }}</h3>
               <p class="text-sm text-muted-foreground">{{ $t('agentTransfers.contactsTransferred') }}</p>

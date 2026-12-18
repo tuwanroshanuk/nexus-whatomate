@@ -441,9 +441,9 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
 
           <!-- General Settings Tab -->
           <TabsContent value="general">
-            <div class="rounded-[22px] border border-border bg-card">
+            <div class="border border-border bg-card">
               <div class="p-6 pb-3">
-                <h3 class="text-lg font-semibold text-foreground">{{ $t('settings.generalSettings') }}</h3>
+                <h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">{{ $t('settings.generalSettings') }}</h3>
                 <p class="text-sm text-muted-foreground">{{ $t('settings.generalSettingsDesc') }}</p>
               </div>
               <div class="p-6 pt-3 space-y-4">
@@ -455,7 +455,7 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
                     :placeholder="$t('settings.organizationPlaceholder')"
                   />
                 </div>
-                <div class="grid grid-cols-2 gap-4">
+                <div class="grid sm:grid-cols-2 gap-4">
                   <div class="space-y-2">
                     <Label for="timezone" class="text-foreground">{{ $t('settings.defaultTimezone') }}</Label>
                     <Select v-model="generalSettings.default_timezone">
@@ -514,13 +514,13 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
             </div>
 
             <!-- Meta App Credentials Card (Gated on canWriteAccounts) -->
-            <div v-if="canWriteAccounts" class="mt-6 rounded-[22px] border border-border bg-card">
+            <div v-if="canWriteAccounts" class="mt-6 border border-border bg-card">
               <div class="p-6 pb-3">
-                <h3 class="text-lg font-semibold text-foreground">{{ $t('settings.metaAppCredentials') }}</h3>
+                <h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">{{ $t('settings.metaAppCredentials') }}</h3>
                 <p class="text-sm text-muted-foreground">{{ $t('settings.metaAppCredentialsDesc') }}</p>
               </div>
               <div class="p-6 pt-3 space-y-4">
-                <div class="grid grid-cols-2 gap-4">
+                <div class="grid sm:grid-cols-2 gap-4">
                   <div class="space-y-2">
                     <Label for="meta_app_id" class="text-foreground">{{ $t('settings.metaAppId') }}</Label>
                     <Input
@@ -562,9 +562,9 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
 
           <!-- Notification Settings Tab -->
           <TabsContent value="notifications">
-            <div class="rounded-[22px] border border-border bg-card">
+            <div class="border border-border bg-card">
               <div class="p-6 pb-3">
-                <h3 class="text-lg font-semibold text-foreground">{{ $t('settings.notifications') }}</h3>
+                <h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">{{ $t('settings.notifications') }}</h3>
                 <p class="text-sm text-muted-foreground">{{ $t('settings.notificationsDesc') }}</p>
               </div>
               <div class="p-6 pt-3 space-y-4">
@@ -610,10 +610,10 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
             </div>
 
             <!-- Incoming Call Ringtone Card -->
-            <div class="mt-6 rounded-[22px] border border-border bg-card overflow-hidden">
+            <div class="mt-6 border border-border bg-card overflow-hidden">
               <div class="p-6 pb-4">
                 <div class="flex items-center gap-3 mb-1">
-                  <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-500/20 to-purple-600/20 border border-violet-500/20 flex items-center justify-center">
+                  <div class="w-8 h-8 rounded-lg bg-secondary text-secondary-foreground flex items-center justify-center">
                     <Volume2 class="h-4 w-4 text-violet-400" />
                   </div>
                   <div>
@@ -694,9 +694,9 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
 
           <!-- Calling Settings Tab -->
           <TabsContent value="calling">
-            <div class="rounded-[22px] border border-border bg-card">
+            <div class="border border-border bg-card">
               <div class="p-6 pb-3">
-                <h3 class="text-lg font-semibold text-foreground">{{ $t('settings.callingSettings') }}</h3>
+                <h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">{{ $t('settings.callingSettings') }}</h3>
                 <p class="text-sm text-muted-foreground">{{ $t('settings.callingSettingsDesc') }}</p>
               </div>
               <div class="p-6 pt-3 space-y-4">
@@ -711,7 +711,7 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
                   />
                 </div>
                 <Separator class="bg-muted" />
-                <div class="grid grid-cols-2 gap-4" :class="{ 'opacity-50 pointer-events-none': !callingSettings.calling_enabled }">
+                <div class="grid sm:grid-cols-2 gap-4" :class="{ 'opacity-50 pointer-events-none': !callingSettings.calling_enabled }">
                   <div class="space-y-2">
                     <Label for="max_call_duration" class="text-foreground">{{ $t('settings.maxCallDuration') }}</Label>
                     <Input

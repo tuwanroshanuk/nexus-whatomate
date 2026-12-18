@@ -281,7 +281,7 @@ const statCards = computed(() => [
         </div>
 
         <!-- Current Settings -->
-        <div class="rounded-[22px] border border-border bg-card">
+        <div class="border border-border bg-card">
           <div class="p-6">
             <div class="flex items-center justify-between">
               <div>

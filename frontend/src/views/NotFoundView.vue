@@ -6,7 +6,7 @@ import { Home, ArrowLeft } from 'lucide-vue-next'
 
 <template>
   <div class="min-h-screen flex items-center justify-center bg-background p-4">
-    <div class="w-full max-w-md rounded-[22px] border border-border bg-card p-8 text-center">
+    <div class="w-full max-w-md border border-border bg-card p-8 text-center">
       <CodaitBrand />
       <h1 class="mt-7 text-6xl font-bold tracking-tight text-primary">404</h1>
       <h2 class="text-2xl font-semibold mt-4">{{ $t('notFound.title') }}</h2>

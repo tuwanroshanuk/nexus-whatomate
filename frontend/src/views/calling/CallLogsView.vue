@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { confirmRemoval } from '@/composables/useConfirmation'
 import { ref, computed, onMounted, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useCallingStore } from '@/stores/calling'
 import { accountsService, callLogsService, ivrFlowsService, type CallLog, type CallTransfer, type IVRFlow } from '@/services/api'
@@ -52,7 +53,10 @@ const statusOptions = [
   { value: 'initiating', label: t('calling.initiating') }
 ]
 
-const columns = computed<Column<CallLog>[]>(() => [
+const compact = useMediaQuery('(max-width: 680px)')
+const columns = computed<Column<CallLog>[]>(() => compact.value ? [
+  { key: 'caller', label: t('calling.caller') },
+] : [
   { key: 'caller', label: t('calling.caller') },
   { key: 'direction', label: t('calling.direction') },
   { key: 'status', label: t('calling.status') },
@@ -260,11 +264,11 @@ watch(phoneSearch, () => {
 
     <!-- Filters -->
     <Card v-if="!error">
-      <CardContent class="pt-6">
-        <div class="flex gap-4 flex-wrap items-center">
-          <SearchInput v-model="phoneSearch" :placeholder="t('calling.searchByPhone')" class="w-48" />
+      <CardContent class="p-4 sm:p-6">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-[1.45fr_repeat(4,minmax(0,1fr))]">
+          <SearchInput v-model="phoneSearch" :placeholder="t('calling.searchByPhone')" class="col-span-2 sm:col-span-3 xl:col-span-1 min-w-0" />
           <Select v-model="statusFilter">
-            <SelectTrigger class="w-48">
+            <SelectTrigger class="w-full min-w-0">
               <SelectValue :placeholder="t('calling.filterByStatus')" />
             </SelectTrigger>
             <SelectContent>
@@ -275,7 +279,7 @@ watch(phoneSearch, () => {
           </Select>
 
           <Select v-model="directionFilter">
-            <SelectTrigger class="w-48">
+            <SelectTrigger class="w-full min-w-0">
               <SelectValue :placeholder="t('calling.filterByDirection')" />
             </SelectTrigger>
             <SelectContent>
@@ -286,7 +290,7 @@ watch(phoneSearch, () => {
           </Select>
 
           <Select v-model="ivrFlowFilter">
-            <SelectTrigger class="w-48">
+            <SelectTrigger class="w-full min-w-0">
               <SelectValue :placeholder="t('calling.filterByIVRFlow')" />
             </SelectTrigger>
             <SelectContent>
@@ -298,7 +302,7 @@ watch(phoneSearch, () => {
           </Select>
 
           <Select v-model="accountFilter">
-            <SelectTrigger class="w-48">
+            <SelectTrigger class="w-full min-w-0">
               <SelectValue :placeholder="t('calling.filterByAccount')" />
             </SelectTrigger>
             <SelectContent>
@@ -314,7 +318,7 @@ watch(phoneSearch, () => {
 
     <!-- Table -->
     <Card v-if="!error">
-      <CardContent class="pt-6">
+      <CardContent class="p-4 sm:p-6">
         <DataTable
           :items="store.callLogs"
           :columns="columns"
@@ -326,14 +330,22 @@ watch(phoneSearch, () => {
           :total-items="store.callLogsTotal"
           :page-size="pageSize"
           item-name="call logs"
-          max-height="calc(100vh - 320px)"
+          :max-height="compact ? undefined : 'max(260px, calc(100vh - 320px))'"
           @page-change="handlePageChange"
         >
           <template #cell-caller="{ item: log }">
-            <div class="cursor-pointer" @click="viewDetail(log)">
-              <p class="font-medium">{{ log.contact?.profile_name || log.caller_phone }}</p>
-              <p v-if="log.contact?.profile_name" class="text-sm text-muted-foreground">{{ log.caller_phone }}</p>
-            </div>
+            <button type="button" class="block w-full text-start hover:underline" @click="viewDetail(log)">
+              <span class="block font-medium break-all">{{ log.contact?.profile_name || log.caller_phone }}</span>
+              <span v-if="log.contact?.profile_name" class="block text-sm text-muted-foreground">{{ log.caller_phone }}</span>
+              <span v-if="compact" class="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <Badge :variant="statusVariant(log.status)">
+                  <component :is="statusIcon(log.status)" class="h-3 w-3 mr-1" />
+                  {{ t(`calling.${log.status}`) }}
+                </Badge>
+                {{ t(`calling.${log.direction}`) }} · {{ formatDuration(log.duration) }}
+                <span class="w-full text-muted-foreground">{{ formatDate(log.started_at || log.created_at) }}</span>
+              </span>
+            </button>
           </template>
           <template #cell-direction="{ item: log }">
             <span class="inline-flex items-center gap-1.5 text-muted-foreground">

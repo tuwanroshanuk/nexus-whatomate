@@ -255,11 +255,11 @@ onMounted(load)
   <div class="space-y-6">
     <div v-if="loading" class="flex justify-center py-12"><Loader2 class="h-6 w-6 animate-spin" /></div>
     <template v-else>
-      <div class="rounded-[22px] border border-border bg-card">
+      <div class="border border-border bg-card">
         <div class="p-6 pb-3">
           <div class="flex items-center justify-between">
             <div>
-              <h3 class="text-lg font-semibold text-foreground">Text-to-Speech Defaults</h3>
+              <h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">Text-to-Speech Defaults</h3>
               <p class="text-sm text-muted-foreground">Defaults apply to every IVR TTS node unless that node overrides them.</p>
             </div>
             <Button variant="ghost" size="icon" @click="load"><RefreshCw class="h-4 w-4" /></Button>
@@ -352,10 +352,10 @@ onMounted(load)
         </div>
       </div>
 
-      <div class="rounded-[22px] border border-border bg-card">
+      <div class="border border-border bg-card">
         <div class="p-6 pb-3 flex items-start justify-between gap-3">
           <div>
-            <div class="flex items-center gap-2"><Cloud class="h-5 w-5 text-primary" /><h3 class="text-lg font-semibold text-foreground">External TTS · Google Cloud</h3></div>
+            <div class="flex items-center gap-2"><Cloud class="h-5 w-5 text-primary" /><h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">External TTS · Google Cloud</h3></div>
             <p class="text-sm text-muted-foreground mt-1">Use Legacy Standard/WaveNet, Neural2, Studio and Chirp 3 HD voices through Cloud Text-to-Speech.</p>
           </div>
           <span class="text-xs px-2 py-1 border" :class="providers.google_cloud.configured ? 'text-primary border-primary/30 bg-primary/10' : 'text-muted-foreground'">{{ providers.google_cloud.configured ? `Connected · ${providers.google_cloud.project_id || 'Google Cloud'}` : 'Not configured' }}</span>
@@ -383,10 +383,10 @@ onMounted(load)
         </div>
       </div>
 
-      <div class="rounded-[22px] border border-border bg-card">
+      <div class="border border-border bg-card">
         <div class="p-6 pb-3 flex items-start justify-between gap-3">
           <div>
-            <div class="flex items-center gap-2"><Cloud class="h-5 w-5 text-primary" /><h3 class="text-lg font-semibold text-foreground">External TTS · Gemini</h3></div>
+            <div class="flex items-center gap-2"><Cloud class="h-5 w-5 text-primary" /><h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">External TTS · Gemini</h3></div>
             <p class="text-sm text-muted-foreground mt-1">Gemini API TTS with automatic multilingual speech, neural voices and natural-language style control. Gemini TTS has no free usage tier.</p>
           </div>
           <span class="text-xs px-2 py-1 border" :class="providers.gemini.configured ? 'text-primary border-primary/30 bg-primary/10' : 'text-muted-foreground'">{{ providers.gemini.configured ? 'Configured' : 'Not configured' }}</span>
@@ -412,9 +412,9 @@ onMounted(load)
         </div>
       </div>
 
-      <div class="rounded-[22px] border border-border bg-card">
+      <div class="border border-border bg-card">
         <div class="p-6 pb-3">
-          <h3 class="text-lg font-semibold text-foreground">Installed Piper Models</h3>
+          <h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">Installed Piper Models</h3>
           <p class="text-sm text-muted-foreground">{{ models.length }} model{{ models.length === 1 ? '' : 's' }} · {{ modelDir || 'configured model directory' }}</p>
         </div>
         <div class="p-6 pt-3 space-y-2">
@@ -442,9 +442,9 @@ onMounted(load)
         </div>
       </div>
 
-      <div class="rounded-[22px] border border-border bg-card">
+      <div class="border border-border bg-card">
         <div class="p-6 pb-3">
-          <h3 class="text-lg font-semibold text-foreground">Download Piper Model</h3>
+          <h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">Download Piper Model</h3>
           <p class="text-sm text-muted-foreground">Install an ONNX voice from HTTPS. Piper voices are commonly hosted on Hugging Face. Downloaded files are saved in the configured model directory.</p>
         </div>
         <div class="p-6 pt-3 space-y-3">
