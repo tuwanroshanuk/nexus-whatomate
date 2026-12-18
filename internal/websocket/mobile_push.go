@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/shridarpatil/whatomate/internal/models"
@@ -235,25 +236,27 @@ func (s *mobilePushService) sendBroadcast(msg BroadcastMessage) {
 		return
 	}
 
-	payloadJSON, err := json.Marshal(msg.Message.Payload)
+	payloadJSON, err := notificationPayload(msg.Message)
 	if err != nil {
+		s.log.Warn("Invalid mobile push payload", "event", msg.Message.Type)
 		return
 	}
-	priority := "normal"
-	ttl := "120s"
-	switch msg.Message.Type {
-	case TypeCallTransferWaiting:
-		priority = "high"
-		ttl = "45s"
-	case TypeNewMessage:
-		priority = "high"
+	ttl := "45s"
+	if msg.Message.Type == TypeNewMessage {
 		ttl = "86400s"
 	}
 
+	// A slow device must not consume the entire agent rotation interval.
+	// Limit concurrent network requests on small installations.
+	slots := make(chan struct{}, 8)
 	for _, device := range devices {
-		if err := s.sendToDevice(device, msg.Message.Type, string(payloadJSON), priority, ttl); err != nil {
-			s.log.Warn("Failed to send mobile push", "error", err, "device_id", device.ID, "event", msg.Message.Type)
-		}
+		slots <- struct{}{}
+		go func() {
+			defer func() { <-slots }()
+			if err := s.sendToDevice(device, msg.Message.Type, string(payloadJSON), "high", ttl); err != nil {
+				s.log.Warn("Failed to send mobile push", "error", err, "device_id", device.ID, "event", msg.Message.Type)
+			}
+		}()
 	}
 }
 
@@ -324,9 +327,88 @@ func (s *mobilePushService) sendToDevice(device MobileDevice, event, payload, pr
 		return nil
 	}
 
-	responseText := string(responseBody)
-	if resp.StatusCode == http.StatusNotFound || strings.Contains(responseText, "UNREGISTERED") {
-		_ = s.db.Where("id = ?", device.ID).Delete(&MobileDevice{}).Error
+	// A missing project can also return HTTP 404. Only a confirmed invalid
+	// token is grounds to delete a registration. Never log FCM response data.
+	var failure struct {
+		Error struct {
+			Details []struct {
+				Code string `json:"errorCode"`
+			} `json:"details"`
+		} `json:"error"`
 	}
-	return fmt.Errorf("FCM returned %d: %s", resp.StatusCode, responseText)
+	if json.Unmarshal(responseBody, &failure) == nil {
+		for _, detail := range failure.Error.Details {
+			if detail.Code == "UNREGISTERED" {
+				_ = s.db.Where("id = ? AND token = ?", device.ID, device.Token).Delete(&MobileDevice{}).Error
+				return fmt.Errorf("FCM token expired")
+			}
+		}
+	}
+	return fmt.Errorf("FCM returned HTTP %d", resp.StatusCode)
+}
+
+func currentPushService() *mobilePushService {
+	mobilePushState.RLock()
+	defer mobilePushState.RUnlock()
+	return mobilePushState.service
+}
+
+func testDevicePush(orgID, userID uuid.UUID, token string) string {
+	s := currentPushService()
+	if s == nil || !s.enabled {
+		return "Firebase is disabled. Check the project and service account in Dokploy."
+	}
+	var device MobileDevice
+	if err := s.db.Where("organization_id = ? AND user_id = ? AND token = ?", orgID, userID, token).
+		First(&device).Error; err != nil {
+		return "This phone is no longer registered. Retry registration."
+	}
+	if err := s.sendToDevice(device, "push_test", "{}", "high", "30s"); err != nil {
+		s.log.Warn("Test push failed", "device_id", device.ID, "error", err)
+		return "Push failed. Check the Firebase project, Cloud Messaging API and server permissions."
+	}
+	return "Firebase accepted the test. Look for a Codait One notification on this phone."
+}
+
+// Send only identifiers and a short preview. Forwarding a full message,
+// quoted content or media metadata can exceed the FCM 4096-byte data limit.
+func notificationPayload(message WSMessage) ([]byte, error) {
+	data, ok := message.Payload.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("expected an event object")
+	}
+	summary := make(map[string]any)
+	for _, key := range []string{"id", "transfer_id", "call_id", "call_log_id", "whatsapp_call_id", "contact_id", "agent_id", "caller_phone", "profile_name", "contact_name", "caller_name", "message_type", "direction", "assigned_user_id"} {
+		if value, exists := data[key]; exists && value != nil {
+			summary[key] = previewText(fmt.Sprint(value), 100)
+		}
+	}
+	if message.Type == TypeNewMessage {
+		var body string
+		switch content := data["content"].(type) {
+		case map[string]string:
+			body = content["body"]
+		case map[string]any:
+			body, _ = content["body"].(string)
+		case string:
+			body = content
+		}
+		summary["content"] = map[string]string{"body": previewText(body, 200)}
+	}
+	encoded, err := json.Marshal(summary)
+	if len(encoded) > 3000 {
+		delete(summary, "content")
+		delete(summary, "profile_name")
+		delete(summary, "contact_name")
+		delete(summary, "caller_name")
+		return json.Marshal(summary)
+	}
+	return encoded, err
+}
+
+func previewText(value string, limit int) string {
+	if utf8.RuneCountInString(value) <= limit {
+		return value
+	}
+	return string([]rune(value)[:limit-1]) + "…"
 }

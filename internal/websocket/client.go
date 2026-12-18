@@ -37,6 +37,8 @@ type Client struct {
 	registerPushFn   RegisterPushFn
 	unregisterPushFn UnregisterPushFn
 	currentContact   *uuid.UUID
+	pushToken        string
+	lastPushTest     time.Time
 }
 
 func NewClient(hub *Hub, conn *websocket.Conn, userID, orgID uuid.UUID) *Client {
@@ -205,6 +207,8 @@ func (c *Client) handleMessage(data []byte) {
 		c.handleSetContact(msg.Payload)
 	case TypePing:
 		c.sendPong()
+	case "test_push":
+		c.handlePushTest()
 	case TypeRegisterPushToken:
 		c.handleRegisterPush(msg.Payload)
 	case TypeUnregisterPushToken:
@@ -246,11 +250,36 @@ func (c *Client) handleRegisterPush(payload any) {
 	if err := json.Unmarshal(data, &registration); err != nil || registration.Token == "" {
 		return
 	}
-	if err := c.registerPushFn(c.userID, c.organizationID, registration); err != nil {
+	err = c.registerPushFn(c.userID, c.organizationID, registration)
+	if err != nil {
 		c.hub.log.Warn("Failed to register mobile push token", "error", err, "user_id", c.userID)
+		c.pushToken = ""
+	} else {
+		c.pushToken = registration.Token
+	}
+	service := currentPushService()
+	c.pushReply(TypePushRegistered, map[string]any{
+		"registered":  err == nil,
+		"fcm_enabled": service != nil && service.enabled,
+	})
+}
+
+// Test only the installation registered on this authenticated connection.
+// The caller cannot supply a destination, message, or notification type.
+func (c *Client) handlePushTest() {
+	if !c.authenticated || c.pushToken == "" {
 		return
 	}
-	ack, _ := json.Marshal(WSMessage{Type: TypePushRegistered, Payload: map[string]any{"registered": true}})
+	message := "Wait 30 seconds before sending another test."
+	if time.Since(c.lastPushTest) >= 30*time.Second {
+		c.lastPushTest = time.Now()
+		message = testDevicePush(c.organizationID, c.userID, c.pushToken)
+	}
+	c.pushReply("push_test_result", map[string]any{"message": message})
+}
+
+func (c *Client) pushReply(event string, payload map[string]any) {
+	ack, _ := json.Marshal(WSMessage{Type: event, Payload: payload})
 	select {
 	case c.send <- ack:
 	default:
@@ -270,6 +299,9 @@ func (c *Client) handleUnregisterPush(payload any) {
 	}
 	if err := json.Unmarshal(data, &body); err != nil || body.Token == "" {
 		return
+	}
+	if body.Token == c.pushToken {
+		c.pushToken = ""
 	}
 	if err := c.unregisterPushFn(c.userID, c.organizationID, body.Token); err != nil {
 		c.hub.log.Warn("Failed to unregister mobile push token", "error", err, "user_id", c.userID)

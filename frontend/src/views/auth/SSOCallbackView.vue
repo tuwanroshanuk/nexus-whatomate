@@ -44,7 +44,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex min-h-svh items-center justify-center bg-background p-4">
+  <div class="flex min-h-svh items-center justify-center p-4" style="background:linear-gradient(90deg,#d9e9ff 31.25%,#eadcff 31.25%)">
     <Card class="w-full max-w-md">
       <CardHeader class="text-center">
         <div class="mb-5 flex justify-center"><CodaitBrand /></div>
@@ -52,8 +52,8 @@ onMounted(async () => {
           <div v-if="status === 'loading'" class="h-12 w-12 rounded-xl bg-primary/10 flex items-center justify-center">
             <Loader2 class="h-7 w-7 text-primary animate-spin" />
           </div>
-          <div v-else-if="status === 'success'" class="h-12 w-12 rounded-xl bg-pink-900/30 light:bg-pink-100 flex items-center justify-center">
-            <CheckCircle class="h-7 w-7 text-pink-400 light:text-pink-600" />
+          <div v-else-if="status === 'success'" class="h-12 w-12 rounded-xl bg-secondary flex items-center justify-center">
+            <CheckCircle class="h-7 w-7 text-primary" />
           </div>
           <div v-else class="h-12 w-12 rounded-xl bg-red-900/30 light:bg-red-100 flex items-center justify-center">
             <AlertCircle class="h-7 w-7 text-red-400 light:text-red-600" />

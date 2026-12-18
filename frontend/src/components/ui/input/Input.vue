@@ -27,7 +27,7 @@ const modelValue = computed({
     :placeholder="placeholder"
     :disabled="disabled"
     :class="cn(
-      'flex h-[42px] w-full rounded-full border border-transparent bg-muted px-4 py-2 text-base text-foreground transition-colors placeholder:text-muted-foreground hover:border-ring/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm',
+      'flex h-[42px] w-full rounded-[11px] border border-input bg-card px-4 py-2 text-base text-foreground transition-colors placeholder:text-muted-foreground hover:border-ring/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm',
       props.class
     )"
   />

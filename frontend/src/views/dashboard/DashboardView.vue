@@ -162,7 +162,7 @@ const SHORTCUT_REGISTRY = computed(() => ({
 // Color options
 const colorOptions = computed(() => [
   { value: 'blue', label: t('dashboard.colorBlue'), bg: 'bg-blue-500/20', text: 'text-blue-400' },
-  { value: 'green', label: t('dashboard.colorGreen'), bg: 'bg-pink-500/20', text: 'text-pink-400' },
+  { value: 'green', label: 'Iris', bg: 'bg-pink-500/20', text: 'text-pink-400' },
   { value: 'purple', label: t('dashboard.colorPurple'), bg: 'bg-purple-500/20', text: 'text-purple-400' },
   { value: 'orange', label: t('dashboard.colorOrange'), bg: 'bg-orange-500/20', text: 'text-orange-400' },
   { value: 'red', label: t('dashboard.colorRed'), bg: 'bg-red-500/20', text: 'text-red-400' },
@@ -239,7 +239,7 @@ const getChartComponentData = (widget: DashboardWidget) => {
   // Default: line and bar charts use time-series chart_data
   const colorMap: Record<string, string> = {
     blue: 'rgb(59, 130, 246)',
-    green: 'rgb(16, 185, 129)',
+    green: '#4824B4',
     purple: 'rgb(139, 92, 246)',
     orange: 'rgb(245, 158, 11)',
     red: 'rgb(239, 68, 68)',
@@ -731,7 +731,7 @@ onMounted(() => {
         <header class="dashboard-header">
           <div>
             <h1 class="text-[22px] leading-[1.2] font-bold tracking-tight">{{ greeting }}</h1>
-            <p class="mt-[2px] text-[13px] text-muted-foreground">
+            <p class="mt-2 text-[15px] text-muted-foreground">
               {{ organizationName
                 ? $t('workspace.overview.subtitle', { organization: organizationName })
                 : $t('dashboard.subtitle') }}
@@ -1402,7 +1402,7 @@ onMounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 16px;
-  margin-bottom: 36px;
+  margin-bottom: 28px;
 }
 
 .dashboard-header [role="combobox"] { width: auto; min-width: 116px; height: 38px; }

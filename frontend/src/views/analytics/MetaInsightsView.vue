@@ -516,16 +516,16 @@ const messagingChartData = computed(() => {
       {
         label: t('metaInsights.sent'),
         data: data.timeSeries.map(d => d.sent),
-        borderColor: 'rgb(59, 130, 246)',
-        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+        borderColor: 'rgb(7, 56, 249)',
+        backgroundColor: 'rgba(7, 56, 249, 0.1)',
         fill: true,
         tension: 0.3
       },
       {
         label: t('metaInsights.delivered'),
         data: data.timeSeries.map(d => d.delivered),
-        borderColor: 'rgb(16, 185, 129)',
-        backgroundColor: 'rgba(190, 24, 93, 0.1)',
+        borderColor: 'rgb(72, 36, 180)',
+        backgroundColor: 'rgba(72, 36, 180, 0.1)',
         fill: true,
         tension: 0.3
       }
@@ -547,12 +547,12 @@ const pricingChartData = computed(() => {
       {
         label: t('metaInsights.messaging'),
         data: categories.map(([, val]) => val.volume),
-        backgroundColor: 'rgba(59, 130, 246, 0.8)'
+        backgroundColor: 'rgba(7, 56, 249, 0.8)'
       },
       {
         label: t('metaInsights.cost'),
         data: categories.map(([, val]) => val.cost),
-        backgroundColor: 'rgba(190, 24, 93, 0.8)'
+        backgroundColor: 'rgba(72, 36, 180, 0.8)'
       }
     ]
   }
@@ -571,8 +571,8 @@ const callChartData = computed(() => {
       {
         label: t('metaInsights.incoming'),
         data: data.timeSeries.map(d => d.incoming),
-        borderColor: 'rgb(59, 130, 246)',
-        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+        borderColor: 'rgb(7, 56, 249)',
+        backgroundColor: 'rgba(7, 56, 249, 0.1)',
         fill: true,
         tension: 0.3
       },

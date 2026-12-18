@@ -45,7 +45,7 @@ const isDebug = computed(() => props.message.type === 'debug')
   <!-- User Message -->
   <div v-else-if="isUser" class="flex justify-end">
     <div class="max-w-[85%]">
-      <div class="bg-[#d9fdd3] dark:bg-[#005c4b] rounded-lg rounded-tr-none p-3 shadow-[0_1px_0.5px_rgba(0,0,0,0.13)] dark:shadow-[0_1px_0.5px_rgba(0,0,0,0.5)] ring-1 ring-black/5 dark:ring-white/5">
+      <div class="bg-[#d9e9ff] dark:bg-[#321667] rounded-lg rounded-tr-none p-3 shadow-[0_1px_0.5px_rgba(0,0,0,0.13)] dark:shadow-[0_1px_0.5px_rgba(0,0,0,0.5)] ring-1 ring-black/5 dark:ring-white/5">
         <p class="text-sm text-gray-800 dark:text-gray-100 whitespace-pre-wrap">{{ message.content }}</p>
         <p class="text-[10px] text-gray-500 dark:text-gray-300 text-right mt-1 flex items-center justify-end gap-1">
           {{ formattedTime }}

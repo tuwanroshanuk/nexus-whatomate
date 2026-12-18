@@ -24,7 +24,7 @@ function handleSelect(button: ButtonConfig) {
   <div class="mt-1">
     <!-- Trigger Button -->
     <button
-      class="w-full bg-white dark:bg-[#202c33] text-[#00a884] text-sm font-medium py-2.5 px-4 rounded-lg shadow-sm border-0 flex items-center justify-center gap-2 transition-colors"
+      class="w-full bg-white dark:bg-[#202c33] text-[#0738f9] dark:text-[#c5d9ff] text-sm font-medium py-2.5 px-4 rounded-lg shadow-sm border-0 flex items-center justify-center gap-2 transition-colors"
       :class="{
         'hover:bg-gray-50 dark:hover:bg-[#2a3942] cursor-pointer': !disabled,
         'opacity-50 cursor-not-allowed': disabled
@@ -51,7 +51,7 @@ function handleSelect(button: ButtonConfig) {
         <!-- Panel -->
         <div class="bg-white dark:bg-[#1f2c34] rounded-t-2xl overflow-hidden animate-slide-up">
           <!-- Header -->
-          <div class="bg-[#075e54] dark:bg-[#00a884] text-white px-4 py-3 flex items-center justify-between">
+          <div class="bg-[#4824b4] dark:bg-[#0738f9] text-white px-4 py-3 flex items-center justify-between">
             <button
               class="p-1 hover:bg-white/10 rounded transition-colors"
               @click="isOpen = false"
@@ -72,15 +72,15 @@ function handleSelect(button: ButtonConfig) {
             >
               <div
                 v-if="btn.type === 'url'"
-                class="w-5 h-5 flex items-center justify-center flex-shrink-0 text-[#00a884]"
+                class="w-5 h-5 flex items-center justify-center flex-shrink-0 text-[#0738f9] dark:text-[#c5d9ff]"
               >
                 <ExternalLink class="h-4 w-4" />
               </div>
               <div
                 v-else
-                class="w-5 h-5 rounded-full border-2 border-[#00a884] flex items-center justify-center flex-shrink-0"
+                class="w-5 h-5 rounded-full border-2 border-[#0738f9] flex items-center justify-center flex-shrink-0"
               >
-                <span class="text-[10px] text-[#00a884] font-medium">{{ idx + 1 }}</span>
+                <span class="text-[10px] text-[#0738f9] dark:text-[#c5d9ff] font-medium">{{ idx + 1 }}</span>
               </div>
               <span class="text-sm text-gray-800 dark:text-gray-200 flex-1">
                 {{ btn.title || `Option ${idx + 1}` }}

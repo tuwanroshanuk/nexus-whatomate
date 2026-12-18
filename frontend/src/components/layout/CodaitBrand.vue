@@ -23,8 +23,8 @@ defineProps<{ compact?: boolean }>()
 }
 
 .codait-mark {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   flex: none;
   background: currentColor;
   mask: url('@/assets/codait-one.svg') center / contain no-repeat;
@@ -32,9 +32,9 @@ defineProps<{ compact?: boolean }>()
 
 sup {
   position: relative;
-  top: -.35em;
+  top: -.65em;
   margin-inline-start: 3px;
-  font-size: .68em;
+  font-size: .5em;
   font-weight: 600;
   letter-spacing: 0;
 }

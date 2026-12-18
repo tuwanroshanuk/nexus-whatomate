@@ -159,7 +159,7 @@ const localListPickerOpen = computed({
               <!-- Phone Frame -->
               <div class="bg-[#efeae2] dark:bg-[#0b141a] rounded-2xl overflow-hidden shadow-xl flex flex-col h-[600px] relative">
                 <!-- Chat Header -->
-                <div class="bg-[#075e54] dark:bg-[#202c33] text-white px-4 py-3 flex items-center gap-3 flex-shrink-0">
+                <div class="bg-[#4824b4] dark:bg-[#202c33] text-white px-4 py-3 flex items-center gap-3 flex-shrink-0">
                   <div class="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
                     <MessageSquare class="h-5 w-5" />
                   </div>
@@ -186,7 +186,7 @@ const localListPickerOpen = computed({
                         <button
                           v-for="(btn, idx) in selectedStep.buttons"
                           :key="idx"
-                          class="w-full bg-white dark:bg-[#202c33] text-[#00a884] text-sm font-medium py-2.5 rounded-lg shadow-sm border-0 flex items-center justify-center gap-1.5"
+                          class="w-full bg-white dark:bg-[#202c33] text-[#0738f9] dark:text-[#c5d9ff] text-sm font-medium py-2.5 rounded-lg shadow-sm border-0 flex items-center justify-center gap-1.5"
                         >
                           <ExternalLink v-if="btn.type === 'url'" class="h-4 w-4" />
                           {{ btn.title || `Option ${idx + 1}` }}
@@ -196,7 +196,7 @@ const localListPickerOpen = computed({
                       <!-- List Button (more than 3 options) -->
                       <div v-if="selectedStep.message_type === 'buttons' && selectedStep.buttons.length > 3" class="mt-1">
                         <button
-                          class="w-full bg-white dark:bg-[#202c33] text-[#00a884] text-sm font-medium py-2.5 rounded-lg shadow-sm border-0 flex items-center justify-center gap-2"
+                          class="w-full bg-white dark:bg-[#202c33] text-[#0738f9] dark:text-[#c5d9ff] text-sm font-medium py-2.5 rounded-lg shadow-sm border-0 flex items-center justify-center gap-2"
                           @click="localListPickerOpen = !localListPickerOpen"
                         >
                           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
@@ -208,7 +208,7 @@ const localListPickerOpen = computed({
 
                       <!-- WhatsApp Flow Button -->
                       <div v-if="selectedStep.message_type === 'whatsapp_flow'" class="mt-1">
-                        <button class="w-full bg-white dark:bg-[#202c33] text-[#00a884] text-sm font-medium py-2.5 rounded-lg shadow-sm border-0">
+                        <button class="w-full bg-white dark:bg-[#202c33] text-[#0738f9] dark:text-[#c5d9ff] text-sm font-medium py-2.5 rounded-lg shadow-sm border-0">
                           {{ selectedStep.input_config?.flow_cta || 'Open Form' }}
                         </button>
                       </div>
@@ -218,7 +218,7 @@ const localListPickerOpen = computed({
                   <!-- User Response Placeholder -->
                   <div v-if="selectedStep.message_type !== 'transfer'" class="flex justify-end">
                     <div class="max-w-[85%]">
-                      <div class="bg-[#005c4b] light:bg-[#d9fdd3] rounded-lg rounded-tr-none shadow-sm p-3">
+                      <div class="bg-[#321667] light:bg-[#d9e9ff] rounded-lg rounded-tr-none shadow-sm p-3">
                         <p class="text-sm text-gray-200 light:text-gray-800 italic">
                           <template v-if="selectedStep.input_type === 'none'">
                             (No response needed)
@@ -246,7 +246,7 @@ const localListPickerOpen = computed({
                   <!-- Store As Info -->
                   <div v-if="selectedStep.store_as" class="flex justify-center">
                     <div class="bg-white/80 dark:bg-[#202c33]/80 text-xs text-gray-500 dark:text-gray-400 px-3 py-1 rounded-full">
-                      Response saved as <code class="font-mono text-[#00a884]">{{ selectedStep.store_as }}</code>
+                      Response saved as <code class="font-mono text-[#0738f9] dark:text-[#c5d9ff]">{{ selectedStep.store_as }}</code>
                     </div>
                   </div>
 
@@ -287,7 +287,7 @@ const localListPickerOpen = computed({
                 >
                   <div class="flex-1 bg-black/50" @click="localListPickerOpen = false"></div>
                   <div class="bg-white dark:bg-[#1f2c34] rounded-t-2xl overflow-hidden">
-                    <div class="bg-[#075e54] dark:bg-[#00a884] text-white px-4 py-3 flex items-center justify-between">
+                    <div class="bg-[#4824b4] dark:bg-[#0738f9] text-white px-4 py-3 flex items-center justify-between">
                       <button class="p-1 hover:bg-white/10 rounded" @click="localListPickerOpen = false">
                         <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                           <path d="M6 18L18 6M6 6l12 12"/>
@@ -303,11 +303,11 @@ const localListPickerOpen = computed({
                         class="px-4 py-3 border-b border-gray-100 dark:border-gray-700 last:border-0 hover:bg-gray-50 dark:hover:bg-[#2a3942] cursor-pointer flex items-center gap-3"
                         @click="localListPickerOpen = false"
                       >
-                        <div v-if="btn.type === 'url'" class="w-5 h-5 flex items-center justify-center flex-shrink-0 text-[#00a884]">
+                        <div v-if="btn.type === 'url'" class="w-5 h-5 flex items-center justify-center flex-shrink-0 text-[#0738f9] dark:text-[#c5d9ff]">
                           <ExternalLink class="h-4 w-4" />
                         </div>
-                        <div v-else class="w-5 h-5 rounded-full border-2 border-[#00a884] flex items-center justify-center flex-shrink-0">
-                          <span class="text-[10px] text-[#00a884] font-medium">{{ idx + 1 }}</span>
+                        <div v-else class="w-5 h-5 rounded-full border-2 border-[#0738f9] flex items-center justify-center flex-shrink-0">
+                          <span class="text-[10px] text-[#0738f9] dark:text-[#c5d9ff] font-medium">{{ idx + 1 }}</span>
                         </div>
                         <span class="text-sm text-gray-800 dark:text-gray-200 flex-1">{{ btn.title || `Option ${idx + 1}` }}</span>
                         <ExternalLink v-if="btn.type === 'url'" class="h-3 w-3 text-gray-400" />
@@ -321,7 +321,7 @@ const localListPickerOpen = computed({
             <div v-else class="w-full max-w-sm flex flex-col items-center justify-center">
               <!-- Empty State Phone Frame -->
               <div class="bg-[#efeae2] dark:bg-[#0b141a] rounded-2xl overflow-hidden shadow-xl flex flex-col h-[600px] w-full">
-                <div class="bg-[#075e54] dark:bg-[#202c33] text-white px-4 py-3 flex items-center gap-3 flex-shrink-0">
+                <div class="bg-[#4824b4] dark:bg-[#202c33] text-white px-4 py-3 flex items-center gap-3 flex-shrink-0">
                   <div class="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
                     <MessageSquare class="h-5 w-5" />
                   </div>

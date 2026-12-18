@@ -27,9 +27,10 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const sidebarCollapsed = useStorage('codait-sidebar-collapsed', false)
-const desktop = useMediaQuery('(min-width: 821px)')
+const desktop = useMediaQuery('(min-width: 1121px)')
 const isCollapsed = computed(() => desktop.value && sidebarCollapsed.value)
-const isThread = computed(() => route.name === 'chat-conversation' && !!route.params.contactId)
+const smallScreen = useMediaQuery('(max-width: 820px)')
+const isThread = computed(() => smallScreen.value && route.name === 'chat-conversation' && !!route.params.contactId)
 const isMobileMenuOpen = ref(false)
 watch(() => route.path, () => { isMobileMenuOpen.value = false })
 watch(desktop, (isDesktop) => { if (isDesktop) isMobileMenuOpen.value = false })
@@ -117,6 +118,7 @@ const handleLogout = async () => {
         <X v-if="isMobileMenuOpen" />
         <Menu v-else />
       </Button>
+      <RouterLink class="workspace-brand-link" to="/"><CodaitBrand /></RouterLink>
     </header>
     <Transition name="workspace-overlay">
       <div v-if="isMobileMenuOpen" class="workspace-overlay" @click="isMobileMenuOpen = false" />

@@ -176,7 +176,7 @@ const handleLogout = () => {
         >
           <Avatar class="size-[34px]">
             <AvatarImage :src="undefined" />
-            <AvatarFallback class="profile-initials bg-white font-semibold text-[#0a4fc4]">
+            <AvatarFallback class="profile-initials bg-white font-semibold text-[#0738f9]">
               {{ getInitials(authStore.user?.full_name || 'U') }}
             </AvatarFallback>
           </Avatar>

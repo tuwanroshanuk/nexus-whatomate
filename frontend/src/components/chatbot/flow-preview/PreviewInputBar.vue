@@ -89,7 +89,7 @@ function handleKeydown(event: KeyboardEvent) {
     <button
       class="w-10 h-10 rounded-full flex items-center justify-center transition-colors"
       :class="{
-        'bg-[#00a884] hover:bg-[#008f6d] cursor-pointer': isEnabled && inputString,
+        'bg-[#0738f9] hover:bg-[#092db0] cursor-pointer': isEnabled && inputString,
         'bg-gray-300 dark:bg-gray-600 cursor-not-allowed': !isEnabled || !inputString
       }"
       :disabled="!isEnabled || !inputString"

@@ -2919,29 +2919,30 @@ async function sendMediaMessage() {
 
 <style scoped>
 .inbox { position: relative; }
-.inbox-contacts { display: flex; flex: 0 0 300px; min-height: 0; flex-direction: column; }
+.inbox-contacts { display: flex; flex: 0 0 clamp(300px,25vw,380px); min-height: 0; flex-direction: column; }
 .inbox-thread { display: flex; }
 .inbox-thread-header > :first-child { flex: 1 1 auto; min-width: 0; }
 .inbox-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .inbox-filters button { padding: 6px 14px; border-radius: 99px; color: hsl(var(--muted-foreground)); transition: background 150ms ease; }
 .inbox-filters button:hover { background: hsl(var(--muted)); }
 .inbox-filters button[aria-pressed='true'] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
-.inbox-contact { display: flex; align-items: center; width: 100%; gap: 12px; padding: 12px; border-radius: 14px; text-align: start; transition: background 150ms ease; }
-.inbox-contact:hover, .inbox-contact[aria-current='true'] { background: hsl(var(--muted)); }
+.inbox-contact { display: flex; align-items: center; width: 100%; gap: 12px; padding: 14px 12px; border-radius: 0; border-bottom:1px solid hsl(var(--border)); text-align: start; transition: background 150ms ease; }
+.inbox-contact:hover { background:hsl(var(--muted)); }
+.inbox-contact[aria-current='true'] { background:hsl(var(--secondary)); box-shadow:inset 3px 0 hsl(var(--primary)); }
 .inbox-contact[aria-current='true'] :deep(.inbox-avatar) { background: hsl(var(--primary)); color: white; }
 .inbox-contact:focus-visible, .inbox-filters button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 
 .inbox-list-heading { padding: 24px 20px 12px; }
 .inbox-list-heading h1 { line-height: 24px; }
 .inbox-list-heading > div:first-child button { height: 24px; }
-.inbox-list-heading .inbox-search { margin-top: 14px; height: 42px; border-radius: 99px; background: hsl(var(--muted)); border: 0; padding: 0 16px; }
+.inbox-list-heading .inbox-search { margin-top: 14px; height: 44px; border-radius: 11px; background: hsl(var(--muted)); border: 0; padding: 0 16px; }
 .inbox-thread-header { padding: 16px 24px; gap: 12px; }
 .inbox-thread-header > div:first-child { gap: 12px; }
 .inbox-thread-header .inbox-back { display: none; }
 .inbox-messages { padding: 24px; }
-.inbox-messages .chat-bubble { max-width: min(520px,78%); padding: 10px 14px; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
-.inbox-messages .chat-bubble-incoming { width: min(520px,78%); border-radius: 18px 18px 18px 6px; }
-.inbox-messages .chat-bubble-outgoing { border-radius: 18px 18px 6px 18px; }
+.inbox-messages .chat-bubble { max-width: min(520px,78%); padding: 10px 14px; font-size: 15px; line-height: 1.48; overflow-wrap: anywhere; }
+.inbox-messages .chat-bubble-incoming { width: fit-content; border-radius: 11px 11px 11px 0; }
+.inbox-messages .chat-bubble-outgoing { border-radius: 11px 11px 0 11px; }
 .inbox-messages .chat-bubble-time { float: none; top: auto; margin: 3px 0 0; justify-content: end; font-size: 11.5px; }
 .inbox-compose-area { padding: 0 24px 22px; background: hsl(var(--card)); }
 .quick-replies { display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 10px; }
@@ -2949,7 +2950,7 @@ async function sendMediaMessage() {
 .quick-replies button:hover { background: hsl(var(--muted)); }
 .inbox-composer { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .composer-tools { flex: 0 0 100%; display: flex; align-items: center; flex-wrap: wrap; padding: 4px; border: 1px solid hsl(var(--border)); border-radius: 14px; }
-.composer-input { min-width: 0; flex: 1; display: flex; align-items: center; min-height: 44px; padding: 0 10px 0 20px; border-radius: 22px; background: hsl(var(--muted)); }
+.composer-input { min-width: 0; flex: 1; display: flex; align-items: center; min-height: 44px; padding: 0 10px 0 20px; border-radius: 11px; background: hsl(var(--muted)); }
 .composer-input:focus-within { outline: 2px solid hsl(var(--ring)); }
 .composer-input textarea { order: -1; min-width: 0; font-size: 13.5px; }
 .tools-toggle { padding: 7px; border-radius: 50%; color: hsl(var(--muted-foreground)); }

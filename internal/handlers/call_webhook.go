@@ -239,6 +239,7 @@ func (a *App) processCallWebhook(phoneNumberID string, call any) {
 			disconnectedBy = "client"
 		}
 		a.broadcastCallEvent(account.OrganizationID, websocket.TypeCallEnded, map[string]any{
+			"call_log_id":     callLog.ID.String(),
 			"call_id":         ce.ID,
 			"contact_id":      contact.ID.String(),
 			"status":          string(finalStatus),
@@ -255,10 +256,11 @@ func (a *App) processCallWebhook(phoneNumberID string, call any) {
 		})
 
 		a.broadcastCallEvent(account.OrganizationID, websocket.TypeCallEnded, map[string]any{
-			"call_id":    ce.ID,
-			"contact_id": contact.ID.String(),
-			"status":     string(models.CallStatusMissed),
-			"ended_at":   now.Format(time.RFC3339),
+			"call_log_id": callLog.ID.String(),
+			"call_id":     ce.ID,
+			"contact_id":  contact.ID.String(),
+			"status":      string(models.CallStatusMissed),
+			"ended_at":    now.Format(time.RFC3339),
 		})
 
 	default:

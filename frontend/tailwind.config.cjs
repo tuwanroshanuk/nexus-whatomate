@@ -24,7 +24,7 @@ module.exports = {
   	},
   	extend: {
   		fontFamily: {
-  			sans: ['Inter', ...defaultTheme.fontFamily.sans],
+			sans: ['Arial', ...defaultTheme.fontFamily.sans],
   		},
   		colors: {
   			border: 'hsl(var(--border))',
@@ -61,10 +61,10 @@ module.exports = {
   				foreground: 'hsl(var(--card-foreground))'
   			},
   			whatsapp: {
-  				green: '#25D366',
-  				teal: '#128C7E',
-  				'teal-dark': '#075E54',
-  				light: '#DCF8C6'
+				green: '#0738F9',
+				teal: '#4824B4',
+				'teal-dark': '#3A196E',
+				light: '#D9E9FF'
   			},
   			facebook: {
   				DEFAULT: '#1877F2',

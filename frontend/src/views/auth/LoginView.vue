@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { useIntervalFn, usePreferredReducedMotion } from '@vueuse/core'
+import { onMounted, ref } from 'vue'
 import AuthLayout from '@/components/layout/AuthLayout.vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/services/api'
 import { toast } from 'vue-sonner'
-import { Loader2, Pause, Play } from 'lucide-vue-next'
+import { Loader2, ArrowRight } from 'lucide-vue-next'
 
 const { t } = useI18n()
 
@@ -34,41 +33,6 @@ const providerIcons: Record<string, string> = {
   github: 'M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z',
   facebook: 'M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z',
   custom: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z'
-}
-
-const slides = [
-  ['everyConversation', 'oneWorkspace', 'wholeTeam'],
-  ['reachCustomers', 'whereTheyAre'],
-  ['builtForCompany', 'companyOnly']
-]
-const currentSlide = ref(0)
-const previousSlide = ref(-1)
-const reducedMotion = usePreferredReducedMotion()
-const autoplay = ref(true)
-
-function selectSlide(index: number) {
-  if (index === currentSlide.value) return
-  previousSlide.value = currentSlide.value
-  currentSlide.value = index
-}
-
-const { pause, resume, isActive: isPlaying } = useIntervalFn(
-  () => selectSlide((currentSlide.value + 1) % slides.length),
-  4500,
-  { immediate: false }
-)
-
-watch([autoplay, reducedMotion], ([enabled, motion]) => {
-  if (enabled && motion !== 'reduce') {
-    resume()
-  } else {
-    pause()
-  }
-}, { immediate: true })
-
-function jumpToSlide(index: number) {
-  selectSlide(index)
-  if (isPlaying.value) resume()
 }
 
 onMounted(async () => {
@@ -172,6 +136,7 @@ const initiateSSO = (provider: string) => {
         <button class="login-submit" type="submit" :disabled="isLoading">
           <Loader2 v-if="isLoading" class="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
           {{ t(isLoading ? 'auth.codaitLogin.loggingIn' : 'auth.codaitLogin.logIn') }}
+          <ArrowRight v-if="!isLoading" aria-hidden="true" />
         </button>
       </form>
 
@@ -198,303 +163,29 @@ const initiateSSO = (provider: string) => {
       </RouterLink>
     </div>
     <template #panel>
-      <div class="login-stage" :aria-live="isPlaying ? 'off' : 'polite'">
-        <p
-          v-for="(lines, index) in slides"
-          :key="index"
-          class="login-slide"
-          :class="{ 'is-current': currentSlide === index, 'is-leaving': previousSlide === index }"
-          :aria-hidden="currentSlide !== index"
-        >
-          <span v-for="(line, lineIndex) in lines" :key="line" :style="{ '--line': lineIndex }">
-            {{ t(`auth.codaitLogin.${line}`) }}
-          </span>
-        </p>
-      </div>
-      <div class="login-dots" role="group" :aria-label="t('auth.codaitLogin.slides')">
-        <button
-          v-for="(_, index) in slides"
-          :key="index"
-          type="button"
-          :aria-label="t('auth.codaitLogin.slide', { number: index + 1 })"
-          :aria-current="currentSlide === index ? 'true' : undefined"
-          @click="jumpToSlide(index)"
-        ></button>
-      </div>
-      <button
-        v-if="reducedMotion !== 'reduce'"
-        class="login-playback"
-        type="button"
-        :aria-label="t(autoplay ? 'auth.codaitLogin.pause' : 'auth.codaitLogin.play')"
-        @click="autoplay = !autoplay"
-      >
-        <Pause v-if="autoplay" :size="15" aria-hidden="true" />
-        <Play v-else :size="15" aria-hidden="true" />
-      </button>
+      <p>{{ t('auth.codaitLogin.statement') }}</p>
     </template>
   </AuthLayout>
 </template>
 
 <style scoped>
-.login-content {
-  --login-text: hsl(var(--foreground));
-  --login-body: hsl(var(--foreground));
-  --login-muted: hsl(var(--muted-foreground));
-  --login-line: hsl(var(--input));
-  --login-button: hsl(var(--primary));
-  --login-button-hover: hsl(var(--primary) / .88);
-  --login-button-text: hsl(var(--primary-foreground));
-  --login-accent: hsl(var(--link));
-  --login-bg: hsl(var(--background));
-}
-
-h1 {
-  margin-bottom: 12px;
-  font-size: clamp(24px, 2.4vw, 30px);
-  font-weight: 500;
-  letter-spacing: -.01em;
-  line-height: 1.15;
-}
-
-.login-lead {
-  margin-bottom: 40px;
-  color: var(--login-body);
-  font-size: 15px;
-  line-height: 1.6;
-}
-
-.login-field {
-  margin-bottom: 28px;
-  text-align: start;
-}
-
-.login-field label {
-  display: block;
-  margin-bottom: 2px;
-  color: var(--login-muted);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.login-field input {
-  width: 100%;
-  height: 42px;
-  border-bottom: 1px solid var(--login-line);
-  border-radius: 0;
-  background: transparent;
-  font-size: 16px;
-}
-
-.login-field input:focus {
-  outline: none;
-  border-bottom-color: var(--login-accent);
-  box-shadow: 0 1px var(--login-accent);
-}
-
-.login-password {
-  position: relative;
-}
-
-.login-password input {
-  padding-inline-end: 76px;
-}
-
-.login-toggle {
-  position: absolute;
-  inset-inline-end: 0;
-  bottom: 2px;
-  height: 40px;
-  padding-inline: 4px;
-  border-radius: 4px;
-  color: var(--login-accent);
-  font-size: 15px;
-  font-weight: 500;
-}
-
-.login-recovery {
-  margin-bottom: 28px;
-  text-align: end;
-}
-
-.login-link,
-.login-invite {
-  color: var(--login-accent);
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.login-link {
-  min-height: 24px;
-}
-
-.login-help {
-  margin: -16px 0 20px;
-  color: var(--login-muted);
-  font-size: 13px;
-  text-align: end;
-}
-
-.login-submit,
-.login-provider {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 4px;
-}
-
-.login-submit {
-  min-height: 44px;
-  padding: 10px 16px;
-  background: var(--login-button);
-  color: var(--login-button-text);
-  font-weight: 500;
-}
-
-.login-submit:hover:enabled {
-  background: var(--login-button-hover);
-}
-
-.login-submit:disabled,
-.login-provider:disabled {
-  opacity: .7;
-}
-
-.login-content button:focus-visible,
-.login-content a:focus-visible {
-  outline: 2px solid var(--login-accent);
-  outline-offset: 3px;
-}
-
-.login-sso {
-  display: grid;
-  gap: 8px;
-  margin-top: 24px;
-  color: var(--login-muted);
-  font-size: 13px;
-}
-
-.login-provider {
-  min-height: 40px;
-  border: 1px solid var(--login-line);
-  color: var(--login-text);
-}
-
-.login-provider:hover:enabled {
-  background: color-mix(in srgb, var(--login-accent) 8%, var(--login-bg));
-}
-
-.login-legal {
-  margin-top: 32px;
-  color: var(--login-muted);
-  font-size: 13px;
-  line-height: 1.65;
-}
-
-.login-invite {
-  display: inline-block;
-  margin-top: 8px;
-}
-
-.login-stage {
-  display: grid;
-  margin-block: 24px clamp(60px, 9vh, 100px);
-}
-
-.login-slide {
-  grid-area: 1 / 1;
-  color: #d6e6ff;
-  font-size: clamp(34px, 4.6vw, 72px);
-  font-weight: 400;
-  letter-spacing: -.025em;
-  line-height: 1.08;
-}
-
-.login-slide span {
-  display: block;
-  opacity: 0;
-  transform: translateY(48px);
-}
-
-.login-slide.is-current span {
-  opacity: 1;
-  transform: none;
-  transition: opacity .8s ease, transform .9s cubic-bezier(.2, .8, .2, 1);
-  transition-delay: calc(var(--line) * .12s + .45s);
-}
-
-.login-slide.is-leaving span {
-  transform: translateY(-48px);
-  transition: opacity .3s ease, transform .4s ease;
-}
-
-.login-dots {
-  position: absolute;
-  bottom: 17px;
-  left: 50%;
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  transform: translateX(-50%);
-}
-
-.login-dots button {
-  display: grid;
-  min-width: 24px;
-  height: 30px;
-  place-items: center;
-  padding-inline: 4px;
-  border-radius: 99px;
-}
-
-.login-dots button::after {
-  width: 9px;
-  height: 9px;
-  border-radius: inherit;
-  background: rgb(255 255 255 / 42%);
-  content: '';
-  transition: width .4s ease, background .4s ease;
-}
-
-.login-dots button[aria-current='true']::after {
-  width: 28px;
-  background: #fff;
-}
-
-.login-playback {
-  position: absolute;
-  inset-inline-end: 24px;
-  bottom: 17px;
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: 4px;
-  color: #d6e6ff;
-}
-
-:is(.login-dots button, .login-playback):focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .login-slide.is-current span,
-  .login-slide.is-leaving span,
-  .login-dots button::after {
-    transition: none;
-  }
-}
-
-@media (max-width: 820px) {
-  .login-slide {
-    font-size: 32px;
-  }
-
-  .login-stage {
-    margin-bottom: 56px;
-  }
-}
+.login-lead { margin:14px 0 32px; font-size:clamp(16px,1.22vw,21px); line-height:1.45; max-width:36ch; }
+.login-field + .login-field { margin-top: 24px; }
+.login-field label { font-size:15px; font-weight:500; }
+.login-password { position:relative; }
+.login-password input { padding-inline-end:70px; }
+.login-toggle { position:absolute; inset-inline-end:0; bottom:0; min-height:42px; }
+.login-recovery { text-align:end; margin-top:12px; }
+.login-link,.login-toggle,.login-invite { color:#0738f9; font-weight:500; font-size:14px; }
+.login-link:hover,.login-toggle:hover,.login-invite:hover { text-decoration:underline; }
+.login-help { background:#d9e9ff; padding:12px; margin-top:12px; }
+.login-submit,.login-provider { display:flex; align-items:center; gap:12px; width:100%; padding:14px 20px; }
+.login-submit { justify-content:space-between; margin-top:26px; }
+.login-submit svg { transition:transform 340ms var(--settle); }
+.login-submit:hover svg { transform:translateX(4px); }
+.login-provider { justify-content:center; border:1px solid #596386; margin-top:10px; }
+.login-provider:hover { background:#d9e9ff; }
+.login-sso { text-align:center; margin-top:20px; }
+.login-legal { margin:22px 0 5px; font-size:14px; color:#596386; line-height:1.45; }
+button:disabled { opacity:.65; cursor:wait; }
 </style>

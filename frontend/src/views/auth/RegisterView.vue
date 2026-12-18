@@ -130,7 +130,7 @@ const handleRegister = async () => {
       <RouterLink to="/login">{{ $t('auth.signIn') }}</RouterLink>
     </Button>
     <template #panel>
-      <p class="mb-16 text-[clamp(2rem,4.5vw,4.5rem)] leading-[1.08] tracking-tight">
+      <p >
         {{ $t('auth.codaitLogin.oneWorkspace') }}<br />
         {{ $t('auth.codaitLogin.wholeTeam') }}
       </p>

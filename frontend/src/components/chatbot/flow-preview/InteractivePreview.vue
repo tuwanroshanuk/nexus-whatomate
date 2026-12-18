@@ -150,7 +150,7 @@ function handleGoToStep(stepName: string) {
           <!-- Screen -->
           <div class="flex-1 rounded-[32px] overflow-hidden flex flex-col bg-[#efeae2] dark:bg-[#0b141a]">
             <!-- iOS-ish status bar -->
-            <div class="bg-[#008069] dark:bg-[#202c33] text-white px-5 py-1 flex items-center justify-between text-[11px] font-medium flex-shrink-0">
+            <div class="bg-[#0738f9] dark:bg-[#202c33] text-white px-5 py-1 flex items-center justify-between text-[11px] font-medium flex-shrink-0">
               <span>9:41</span>
               <div class="flex items-center gap-1">
                 <!-- signal -->
@@ -161,7 +161,7 @@ function handleGoToStep(stepName: string) {
             </div>
 
             <!-- Chat Header -->
-            <div class="bg-[#008069] dark:bg-[#202c33] text-white px-3 py-2 flex items-center gap-3 flex-shrink-0">
+            <div class="bg-[#0738f9] dark:bg-[#202c33] text-white px-3 py-2 flex items-center gap-3 flex-shrink-0">
               <div class="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center flex-shrink-0">
                 <MessageSquare class="h-4 w-4" />
               </div>
@@ -200,7 +200,7 @@ function handleGoToStep(stepName: string) {
               >
                 <div class="max-w-[85%]">
                   <button
-                    class="px-4 py-2 bg-[#075e54] text-white text-sm rounded-lg hover:bg-[#064e46] transition-colors"
+                    class="px-4 py-2 bg-[#4824b4] text-white text-sm rounded-lg hover:bg-[#321667] transition-colors"
                     @click="handleWhatsAppFlowComplete"
                   >
                     {{ currentStep.input_config?.flow_cta || 'Open Form' }}

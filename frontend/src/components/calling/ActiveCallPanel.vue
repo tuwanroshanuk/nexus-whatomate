@@ -168,7 +168,7 @@ async function handleDecline(id: string) {
   bottom: max(12px, env(safe-area-inset-bottom));
   width: min(360px, calc(100% - 24px));
   border: 1px solid hsl(var(--border));
-  border-radius: 22px;
+  border-radius: 0;
   background: hsl(var(--popover));
   color: hsl(var(--popover-foreground));
   box-shadow: 0 12px 42px rgb(9 27 66 / .24);
@@ -179,8 +179,8 @@ async function handleDecline(id: string) {
   gap: 12px;
   padding: 22px;
   border-bottom: 1px solid hsl(var(--border));
-  border-radius: 21px 21px 0 0;
-  background: #0a4fc4;
+  border-radius: 0;
+  background: #0738f9;
   color: white;
 }
 .call-panel-icon {
@@ -193,7 +193,7 @@ async function handleDecline(id: string) {
   background: rgb(255 255 255 / .18);
   color: white;
 }
-.call-panel-ringing { animation: call-ring 1.8s ease-out infinite; }
+.call-panel-ringing { animation: call-ring 1.8s ease-out 1; }
 .call-panel-enter-active, .call-panel-leave-active { transition: opacity .2s, transform .2s; }
 .call-panel-enter-from, .call-panel-leave-to { opacity: 0; transform: translateY(10px); }
 @keyframes call-ring {
