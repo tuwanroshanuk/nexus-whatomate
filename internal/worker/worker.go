@@ -99,6 +99,11 @@ func (w *Worker) HandleRecipientJob(ctx context.Context, job *queue.RecipientJob
 		return nil // Don't retry
 	}
 
+	if contact.Blocked {
+		w.updateRecipientStatus(job.RecipientID, models.MessageStatusFailed, "", "Contact blocked")
+		w.incrementCampaignCount(job.CampaignID, "failed_count")
+		return nil
+	}
 	// Check marketing opt-out
 	if contact.MarketingOptOut && campaign.Template != nil && strings.EqualFold(campaign.Template.Category, "MARKETING") {
 		w.Log.Info("Skipping marketing message for opted-out contact", "contact_id", contact.ID, "phone", job.PhoneNumber)

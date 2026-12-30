@@ -64,7 +64,7 @@ export const useOrganizationsStore = defineStore('organizations', () => {
     }
   }
 
-  async function addMember(data: { email: string; role_id?: string }): Promise<void> {
+  async function addMember(data: { email: string; conversation_scope?: string; role_id?: string }): Promise<void> {
     try {
       await organizationsService.addMember(data)
     } catch (err: any) {

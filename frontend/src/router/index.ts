@@ -53,6 +53,12 @@ const router = createRouter({
           meta: { permission: 'chat', stableKey: true }
         },
         {
+          path: 'boards',
+          name: 'boards',
+          component: () => import('@/views/planner/PlannerView.vue'),
+          meta: { permission: 'chat' }
+        },
+        {
           path: 'profile',
           name: 'profile',
           component: () => import('@/views/profile/ProfileView.vue')
@@ -161,6 +167,11 @@ const router = createRouter({
         {
           path: 'settings',
           name: 'settings',
+          component: () => import('@/views/settings/SettingsHome.vue')
+        },
+        {
+          path: 'settings/general',
+          name: 'settings-general',
           component: () => import('@/views/settings/SettingsView.vue'),
           meta: { permission: 'settings.general' }
         },

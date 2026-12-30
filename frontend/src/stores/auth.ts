@@ -24,6 +24,7 @@ export interface UserRole {
 }
 
 export interface User {
+  conversation_scope?: string
   id: string
   email: string
   full_name: string
@@ -57,6 +58,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   function clearAuth() {
     user.value = null
+    void import('@/stores/contacts').then(m => m.useContactsStore().resetInbox())
+    void import('@/stores/notes').then(m => m.useNotesStore().clearNotes())
 
     // Tear the WebSocket down on any auth clear (logout or invalid session).
     // Logout is a client-side nav, so the singleton wsService and its backoff

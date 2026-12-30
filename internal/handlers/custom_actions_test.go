@@ -733,6 +733,7 @@ func TestApp_ExecuteCustomAction(t *testing.T) {
 		org := testutil.CreateTestOrganization(t, app.DB)
 		user := testutil.CreateTestUser(t, app.DB, org.ID)
 		contact := testutil.CreateTestContact(t, app.DB, org.ID)
+		require.NoError(t, app.DB.Model(contact).Update("assigned_user_id", user.ID).Error)
 
 		action := createTestCustomAction(t, app, org.ID, "CRM Webhook", models.ActionTypeWebhook,
 			map[string]any{"url": server.URL, "method": "POST"}, true, 0)
@@ -768,6 +769,7 @@ func TestApp_ExecuteCustomAction(t *testing.T) {
 		org := testutil.CreateTestOrganization(t, app.DB)
 		user := testutil.CreateTestUser(t, app.DB, org.ID)
 		contact := testutil.CreateTestContact(t, app.DB, org.ID)
+		require.NoError(t, app.DB.Model(contact).Update("assigned_user_id", user.ID).Error)
 
 		action := createTestCustomAction(t, app, org.ID, "Open CRM", models.ActionTypeURL,
 			map[string]any{
@@ -803,6 +805,7 @@ func TestApp_ExecuteCustomAction(t *testing.T) {
 		org := testutil.CreateTestOrganization(t, app.DB)
 		user := testutil.CreateTestUser(t, app.DB, org.ID)
 		contact := testutil.CreateTestContact(t, app.DB, org.ID)
+		require.NoError(t, app.DB.Model(contact).Update("assigned_user_id", user.ID).Error)
 
 		action := createTestCustomAction(t, app, org.ID, "Copy Phone", models.ActionTypeJavascript,
 			map[string]any{
@@ -838,6 +841,7 @@ func TestApp_ExecuteCustomAction(t *testing.T) {
 		org := testutil.CreateTestOrganization(t, app.DB)
 		user := testutil.CreateTestUser(t, app.DB, org.ID)
 		contact := testutil.CreateTestContact(t, app.DB, org.ID)
+		require.NoError(t, app.DB.Model(contact).Update("assigned_user_id", user.ID).Error)
 
 		action := createTestCustomAction(t, app, org.ID, "Open External", models.ActionTypeJavascript,
 			map[string]any{
@@ -873,6 +877,7 @@ func TestApp_ExecuteCustomAction(t *testing.T) {
 		org := testutil.CreateTestOrganization(t, app.DB)
 		user := testutil.CreateTestUser(t, app.DB, org.ID)
 		contact := testutil.CreateTestContact(t, app.DB, org.ID)
+		require.NoError(t, app.DB.Model(contact).Update("assigned_user_id", user.ID).Error)
 
 		// Create an inactive action
 		action := createTestCustomAction(t, app, org.ID, "Disabled Action", models.ActionTypeWebhook,
@@ -1005,6 +1010,7 @@ func TestApp_ExecuteCustomAction(t *testing.T) {
 		org := testutil.CreateTestOrganization(t, app.DB)
 		user := testutil.CreateTestUser(t, app.DB, org.ID)
 		contact := testutil.CreateTestContact(t, app.DB, org.ID)
+		require.NoError(t, app.DB.Model(contact).Update("assigned_user_id", user.ID).Error)
 
 		action := createTestCustomAction(t, app, org.ID, "Failing Webhook", models.ActionTypeWebhook,
 			map[string]any{"url": server.URL, "method": "POST"}, true, 0)
@@ -1046,6 +1052,7 @@ func TestApp_ExecuteCustomAction(t *testing.T) {
 		org := testutil.CreateTestOrganization(t, app.DB)
 		user := testutil.CreateTestUser(t, app.DB, org.ID)
 		contact := testutil.CreateTestContact(t, app.DB, org.ID)
+		require.NoError(t, app.DB.Model(contact).Update("assigned_user_id", user.ID).Error)
 
 		// Use a URL with variable template
 		action := createTestCustomAction(t, app, org.ID, "Variable Webhook", models.ActionTypeWebhook,
@@ -1081,6 +1088,7 @@ func TestApp_CustomActionRedirect(t *testing.T) {
 		org := testutil.CreateTestOrganization(t, app.DB)
 		user := testutil.CreateTestUser(t, app.DB, org.ID)
 		contact := testutil.CreateTestContact(t, app.DB, org.ID)
+		require.NoError(t, app.DB.Model(contact).Update("assigned_user_id", user.ID).Error)
 
 		action := createTestCustomAction(t, app, org.ID, "Open URL", models.ActionTypeURL,
 			map[string]any{
@@ -1144,6 +1152,7 @@ func TestApp_CustomActionRedirect(t *testing.T) {
 		org := testutil.CreateTestOrganization(t, app.DB)
 		user := testutil.CreateTestUser(t, app.DB, org.ID)
 		contact := testutil.CreateTestContact(t, app.DB, org.ID)
+		require.NoError(t, app.DB.Model(contact).Update("assigned_user_id", user.ID).Error)
 
 		action := createTestCustomAction(t, app, org.ID, "One-Time URL", models.ActionTypeURL,
 			map[string]any{

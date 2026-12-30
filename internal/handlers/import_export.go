@@ -227,6 +227,9 @@ func (a *App) ExportData(r *fastglue.Request) error {
 
 	// Build query
 	query := a.DB.Model(config.Model).Where("organization_id = ?", orgID)
+	if req.Table == "contacts" {
+		query = a.scopeAssignedContact(query, userID, orgID)
+	}
 
 	// Apply filters
 	if search, ok := req.Filters["search"]; ok && search != "" {

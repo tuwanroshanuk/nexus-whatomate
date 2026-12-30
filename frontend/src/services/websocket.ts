@@ -378,6 +378,16 @@ class WebSocketService {
         case WS_TYPE_CAMPAIGN_STATS_UPDATE:
           this.handleCampaignStatsUpdate(message.payload)
           break
+        case 'inbox_changed':
+          void this.refreshInbox(store)
+          break
+        case 'contact_update': {
+          const { contact_id, blocked } = message.payload
+          const item = store.contacts.find(c => c.id === contact_id)
+          if (item) item.blocked = blocked
+          if (store.currentContact && store.currentContact.id === contact_id) store.currentContact.blocked = blocked
+          break
+        }
         case WS_TYPE_PERMISSIONS_UPDATED:
           this.handlePermissionsUpdated()
           break
@@ -420,6 +430,24 @@ class WebSocketService {
     } catch {
       // Failed to parse message, ignore
     }
+  }
+
+  private async refreshInbox(store: ReturnType<typeof useContactsStore>) {
+    const current = store.currentContact
+    void store.fetchContacts()
+    if (router.currentRoute.value.path === '/chatbot/transfers') void useTransfersStore().fetchTransfers()
+    if (!current) return
+    try {
+      const result = await contactsService.get(current.id)
+      if (!current.last_message_at || result.data.data.last_message_at) return
+    } catch (e: any) {
+      if (![403, 404].includes(e.response?.status)) return
+    }
+    if (store.currentContact?.id !== current.id) return
+    store.setCurrentContact(null)
+    store.clearMessages()
+    useNotesStore().clearNotes()
+    if (router.currentRoute.value.name === 'chat-conversation') void router.replace('/chat')
   }
 
   private handleNewMessage(store: ReturnType<typeof useContactsStore>, payload: any) {

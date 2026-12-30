@@ -50,7 +50,7 @@ func (a *App) InitiateOutgoingCall(r *fastglue.Request) error {
 	}
 
 	var contact models.Contact
-	if err := a.DB.Where("id = ? AND organization_id = ?", contactID, orgID).
+	if err := a.visibleContacts(userID, orgID).Where("id = ? AND NOT blocked", contactID).
 		First(&contact).Error; err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Contact not found", nil, "")
 	}
@@ -133,7 +133,7 @@ func (a *App) SendCallPermissionRequest(r *fastglue.Request) error {
 
 	// Verify contact exists
 	var contact models.Contact
-	if err := a.DB.Where("id = ? AND organization_id = ?", contactID, orgID).First(&contact).Error; err != nil {
+	if err := a.visibleContacts(userID, orgID).Where("id = ? AND NOT blocked", contactID).First(&contact).Error; err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Contact not found", nil, "")
 	}
 
@@ -229,7 +229,7 @@ func (a *App) GetICEServers(r *fastglue.Request) error {
 // GetCallPermission handles GET /api/calls/permission/{contactId}?whatsapp_account=X
 // Checks call permission state directly via WhatsApp API.
 func (a *App) GetCallPermission(r *fastglue.Request) error {
-	orgID, _, err := a.requireAuth(r, models.ResourceOutgoingCalls, models.ActionRead)
+	orgID, userID, err := a.requireAuth(r, models.ResourceOutgoingCalls, models.ActionRead)
 	if err != nil {
 		return nil
 	}
@@ -246,7 +246,7 @@ func (a *App) GetCallPermission(r *fastglue.Request) error {
 
 	// Look up contact
 	var contact models.Contact
-	if err := a.DB.Where("id = ? AND organization_id = ?", contactID, orgID).First(&contact).Error; err != nil {
+	if err := a.visibleContacts(userID, orgID).Where("id = ? AND NOT blocked", contactID).First(&contact).Error; err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Contact not found", nil, "")
 	}
 

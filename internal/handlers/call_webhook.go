@@ -102,6 +102,9 @@ func (a *App) processCallWebhook(phoneNumberID string, call any) {
 	// Get or create the contact
 	contact, _, _ := contactutil.GetOrCreateContact(a.DB, account.OrganizationID, ce.From, "")
 
+	if contact != nil && contact.Blocked {
+		return
+	}
 	if contact == nil {
 		a.Log.Error("Failed to get or create contact for call", "phone", ce.From)
 		return

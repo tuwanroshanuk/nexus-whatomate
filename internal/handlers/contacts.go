@@ -24,6 +24,7 @@ import (
 
 // ContactResponse represents a contact with additional fields for the frontend
 type ContactResponse struct {
+	Blocked            bool       `json:"blocked"`
 	Resolved           bool       `json:"resolved"`
 	ID                 uuid.UUID  `json:"id"`
 	PhoneNumber        string     `json:"phone_number"`
@@ -84,7 +85,7 @@ type ReactionInfo struct {
 }
 
 // ListContacts returns all contacts for the organization
-// Users without contacts:read permission only see contacts assigned to them
+// Visibility is controlled by the current workspace membership.
 func (a *App) ListContacts(r *fastglue.Request) error {
 	orgID, userID, err := a.getOrgAndUserID(r)
 	if err != nil {
@@ -99,22 +100,21 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 	var contacts []models.Contact
 	query := a.ScopeToOrg(a.DB, userID, orgID)
 
-	// Users without contacts:read permission can only see contacts assigned to them
-	// or contacts with an active chat transfer to them
+	// Apply visibility before search, counting and pagination.
 	query = a.scopeAssignedContact(query, userID, orgID)
 
 	view := string(r.RequestCtx.QueryArgs().Peek("view"))
 	// Directory and export callers omit view and include all contacts.
 	if view == "all" || view == "mine" || view == "unassigned" {
-		query = query.Where("resolved_through IS NULL OR last_message_at IS NULL OR last_message_at > resolved_through")
+		query = query.Where("(last_message_at IS NOT NULL OR EXISTS (SELECT 1 FROM messages m WHERE m.contact_id=contacts.id AND m.deleted_at IS NULL)) AND (resolved_through IS NULL OR last_message_at > resolved_through)")
 	}
 	switch view {
 	case "resolved":
 		query = query.Where("last_message_at <= resolved_through")
 	case "mine":
-		query = query.Where("assigned_user_id = ?", userID)
+		query = query.Where(ownerSQL+" = ?", userID)
 	case "unassigned":
-		query = query.Where("assigned_user_id IS NULL AND last_message_at IS NOT NULL")
+		query = query.Where(ownerSQL + " IS NULL")
 	}
 
 	if search != "" {
@@ -221,6 +221,7 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 			WhatsAppAccount:    c.WhatsAppAccount,
 			LastInboundAt:      c.LastInboundAt,
 			ServiceWindowOpen:  serviceWindowOpen,
+			Blocked:            c.Blocked,
 			MarketingOptOut:    c.MarketingOptOut,
 			CreatedAt:          c.CreatedAt,
 			UpdatedAt:          c.UpdatedAt,
@@ -230,27 +231,8 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 	return r.SendEnvelope(listEnvelope("contacts", response, total, pg))
 }
 
-// scopeAssignedContact narrows a contact query for users who lack the
-// contacts:read permission: they may only access contacts assigned to them
-// (assigned_user_id) or contacts with an active agent transfer to them. With
-// the permission, the query is returned unchanged. Keeping this in one place
-// ensures every contact endpoint enforces the same visibility — assignment
-// via an active transfer counts even when assigned_user_id is unset (which it
-// is unless the AssignToSameAgent setting is on).
-func (a *App) scopeAssignedContact(query *gorm.DB, userID, orgID uuid.UUID) *gorm.DB {
-	if a.HasPermission(userID, models.ResourceContacts, models.ActionRead, orgID) {
-		return query
-	}
-	return query.Where("assigned_user_id = ? OR id IN (?)",
-		userID,
-		a.DB.Model(&models.AgentTransfer{}).
-			Select("contact_id").
-			Where("agent_id = ? AND organization_id = ? AND status = ?", userID, orgID, models.TransferStatusActive),
-	)
-}
-
 // GetContact returns a single contact
-// Users without contacts:read permission can only access contacts assigned to them
+// Conversation access follows the current membership.
 func (a *App) GetContact(r *fastglue.Request) error {
 	orgID, userID, err := a.getOrgAndUserID(r)
 	if err != nil {
@@ -264,8 +246,6 @@ func (a *App) GetContact(r *fastglue.Request) error {
 	var contact models.Contact
 	query := a.DB.Where("id = ? AND organization_id = ?", contactID, orgID)
 
-	// Users without contacts:read permission can only access their assigned contacts
-	// or contacts with an active chat transfer to them
 	query = a.scopeAssignedContact(query, userID, orgID)
 
 	if err := query.First(&contact).Error; err != nil {
@@ -290,12 +270,12 @@ func (a *App) GetMessages(r *fastglue.Request) error {
 		return nil
 	}
 
-	hasContactsReadPermission := a.HasPermission(userID, models.ResourceContacts, models.ActionRead, orgID)
+	scope := a.conversationScope(userID, orgID)
 
-	// Verify contact belongs to org (and to user if no contacts:read permission)
+	// Verify the contact is visible in this workspace.
 	var contact models.Contact
 	query := a.DB.Where("id = ? AND organization_id = ?", contactID, orgID)
-	query = a.scopeAssignedContact(query, userID, orgID)
+	query = scopeConversations(query, scope, userID)
 	if err := query.First(&contact).Error; err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Contact not found", nil, "")
 	}
@@ -309,7 +289,7 @@ func (a *App) GetMessages(r *fastglue.Request) error {
 	}
 
 	// Build base query
-	msgQuery := a.DB.Where("contact_id = ?", contactID)
+	msgQuery := a.DB.Where("contact_id = ? AND organization_id=?", contactID, orgID)
 
 	// Filter by WhatsApp account if specified
 	accountFilter := string(r.RequestCtx.QueryArgs().Peek("account"))
@@ -317,8 +297,8 @@ func (a *App) GetMessages(r *fastglue.Request) error {
 		msgQuery = msgQuery.Where("whats_app_account = ?", accountFilter)
 	}
 
-	// Check if user without contacts:read should only see current conversation
-	if !hasContactsReadPermission {
+	// Respect the workspace history setting for restricted inboxes.
+	if scope != scopeAll {
 		settings, err := a.getChatbotSettingsCached(orgID, "")
 		if err == nil {
 			if settings.AgentAssignment.CurrentConversationOnly {
@@ -343,13 +323,13 @@ func (a *App) GetMessages(r *fastglue.Request) error {
 		if err == nil {
 			// Get the created_at of the before_id message
 			var beforeMsg models.Message
-			if err := a.DB.Where("id = ?", beforeID).First(&beforeMsg).Error; err == nil {
+			if err := a.DB.Where("id = ? AND contact_id = ? AND organization_id = ?", beforeID, contactID, orgID).First(&beforeMsg).Error; err == nil {
 				msgQuery = msgQuery.Where("created_at < ?", beforeMsg.CreatedAt)
 			}
 		}
 		// For loading older messages, order DESC and limit, then reverse
 		var messages []models.Message
-		if err := msgQuery.Preload("ReplyToMessage").Order("created_at DESC").Limit(limit).Find(&messages).Error; err != nil {
+		if err := msgQuery.Preload("ReplyToMessage", "contact_id = ? AND organization_id = ?", contactID, orgID).Order("created_at DESC").Limit(limit).Find(&messages).Error; err != nil {
 			a.Log.Error("Failed to list messages", "error", err)
 			return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to list messages", nil, "")
 		}
@@ -385,7 +365,7 @@ func (a *App) GetMessages(r *fastglue.Request) error {
 	}
 
 	var messages []models.Message
-	if err := msgQuery.Preload("ReplyToMessage").Order("created_at ASC").Offset(offset).Limit(queryLimit).Find(&messages).Error; err != nil {
+	if err := msgQuery.Preload("ReplyToMessage", "contact_id = ? AND organization_id = ?", contactID, orgID).Order("created_at ASC").Offset(offset).Limit(queryLimit).Find(&messages).Error; err != nil {
 		a.Log.Error("Failed to list messages", "error", err)
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to list messages", nil, "")
 	}
@@ -636,6 +616,9 @@ func (a *App) SendMessage(r *fastglue.Request) error {
 	query = a.scopeAssignedContact(query, userID, orgID)
 	if err := query.First(&contact).Error; err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Contact not found", nil, "")
+	}
+	if contact.Blocked {
+		return r.SendErrorEnvelope(403, "Contact is blocked", nil, "")
 	}
 
 	// Get WhatsApp account - prefer request-specified account over contact default
@@ -890,6 +873,9 @@ func (a *App) SendMediaMessage(r *fastglue.Request) error {
 	if err := query.First(&contact).Error; err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Contact not found", nil, "")
 	}
+	if contact.Blocked {
+		return r.SendErrorEnvelope(403, "Contact is blocked", nil, "")
+	}
 
 	// Get WhatsApp account - prefer form-specified account over contact default
 	mediaAccountName := contact.WhatsAppAccount
@@ -1030,6 +1016,9 @@ func (a *App) SendReaction(r *fastglue.Request) error {
 	query = a.scopeAssignedContact(query, userID, orgID)
 	if err := query.First(&contact).Error; err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Contact not found", nil, "")
+	}
+	if contact.Blocked {
+		return r.SendErrorEnvelope(403, "Contact is blocked", nil, "")
 	}
 
 	// Get message
@@ -1196,15 +1185,14 @@ func (a *App) AssignContact(r *fastglue.Request) error {
 	}
 
 	// Get contact
-	contact, err := findByIDAndOrg[models.Contact](a.DB, r, contactID, orgID, "Contact")
+	contact, err := findByIDAndOrg[models.Contact](a.visibleContacts(userID, orgID), r, contactID, orgID, "Contact")
 	if err != nil {
 		return nil
 	}
 
 	// If assigning to a user, verify they exist in the same org
 	if req.UserID != nil {
-		var user models.User
-		if err := a.DB.Where("id = ? AND organization_id = ?", req.UserID, orgID).First(&user).Error; err != nil {
+		if a.conversationScope(*req.UserID, orgID) == "" {
 			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "User not found", nil, "")
 		}
 	}
@@ -1215,6 +1203,7 @@ func (a *App) AssignContact(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to assign contact", nil, "")
 	}
 
+	a.refreshInbox(orgID)
 	return r.SendEnvelope(map[string]any{
 		"message":          "Contact assigned successfully",
 		"assigned_user_id": req.UserID,
@@ -1349,7 +1338,7 @@ func (a *App) UpdateContactTags(r *fastglue.Request) error {
 	}
 
 	// Get contact
-	contact, err := findByIDAndOrg[models.Contact](a.DB, r, contactID, orgID, "Contact")
+	contact, err := findByIDAndOrg[models.Contact](a.visibleContacts(userID, orgID), r, contactID, orgID, "Contact")
 	if err != nil {
 		return nil
 	}
@@ -1425,9 +1414,12 @@ func (a *App) CreateContact(r *fastglue.Request) error {
 
 	// Check if contact exists (including soft-deleted)
 	var existingContact models.Contact
-	if err := a.DB.Unscoped().Where("organization_id = ? AND phone_number = ?", orgID, normalizedPhone).First(&existingContact).Error; err == nil {
+	if err := a.DB.Unscoped().Where("organization_id = ? AND phone_number IN ?", orgID, []string{normalizedPhone, "+" + normalizedPhone}).First(&existingContact).Error; err == nil {
 		// Contact exists
 		if existingContact.DeletedAt.Valid {
+			if a.conversationScope(userID, orgID) != scopeAll {
+				return r.SendErrorEnvelope(409, "Contact already exists. Ask a manager to restore it.", nil, "")
+			}
 			// Restore soft-deleted contact
 			a.DB.Unscoped().Model(&existingContact).Update("deleted_at", nil)
 			existingContact.DeletedAt.Valid = false
@@ -1467,6 +1459,9 @@ func (a *App) CreateContact(r *fastglue.Request) error {
 		ProfileName:     req.ProfileName,
 		WhatsAppAccount: req.WhatsAppAccount,
 	}
+	if a.conversationScope(userID, orgID) == scopeAssigned {
+		contact.AssignedUserID = &userID
+	}
 
 	if req.Tags != nil {
 		tagsArray := make(models.JSONBArray, len(req.Tags))
@@ -1480,6 +1475,9 @@ func (a *App) CreateContact(r *fastglue.Request) error {
 		contact.Metadata = models.JSONB(req.Metadata)
 	}
 
+	if a.conversationScope(userID, orgID) == scopeAssigned {
+		contact.AssignedUserID = &userID
+	}
 	if err := a.DB.Create(&contact).Error; err != nil {
 		a.Log.Error("Failed to create contact", "error", err)
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to create contact", nil, "")
@@ -1526,7 +1524,7 @@ func (a *App) UpdateContact(r *fastglue.Request) error {
 	}
 
 	// Get contact
-	contact, err := findByIDAndOrg[models.Contact](a.DB, r, contactID, orgID, "Contact")
+	contact, err := findByIDAndOrg[models.Contact](a.visibleContacts(userID, orgID), r, contactID, orgID, "Contact")
 	if err != nil {
 		return nil
 	}
@@ -1554,8 +1552,7 @@ func (a *App) UpdateContact(r *fastglue.Request) error {
 	if req.ClearAssignedAgent != nil && *req.ClearAssignedAgent {
 		updates["assigned_user_id"] = nil
 	} else if req.AssignedUserID != nil {
-		var user models.User
-		if err := a.DB.Where("id = ? AND organization_id = ?", req.AssignedUserID, orgID).First(&user).Error; err != nil {
+		if a.conversationScope(*req.AssignedUserID, orgID) == "" {
 			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Assigned user not found", nil, "")
 		}
 		updates["assigned_user_id"] = req.AssignedUserID
@@ -1576,6 +1573,9 @@ func (a *App) UpdateContact(r *fastglue.Request) error {
 	a.logAudit(orgID, userID,
 		"contact", contact.ID, models.AuditActionUpdated, &oldContact, contact)
 
+	if _, ok := updates["assigned_user_id"]; ok {
+		a.refreshInbox(orgID)
+	}
 	return r.SendEnvelope(a.buildContactResponse(contact, orgID))
 }
 
@@ -1597,7 +1597,7 @@ func (a *App) DeleteContact(r *fastglue.Request) error {
 	}
 
 	// Get contact
-	contact, err := findByIDAndOrg[models.Contact](a.DB, r, contactID, orgID, "Contact")
+	contact, err := findByIDAndOrg[models.Contact](a.visibleContacts(userID, orgID), r, contactID, orgID, "Contact")
 	if err != nil {
 		return nil
 	}
@@ -1675,6 +1675,7 @@ func (a *App) buildContactResponse(contact *models.Contact, orgID uuid.UUID) Con
 		WhatsAppAccount:    contact.WhatsAppAccount,
 		LastInboundAt:      contact.LastInboundAt,
 		ServiceWindowOpen:  serviceWindowOpen,
+		Blocked:            contact.Blocked,
 		MarketingOptOut:    contact.MarketingOptOut,
 		CreatedAt:          contact.CreatedAt,
 		UpdatedAt:          contact.UpdatedAt,

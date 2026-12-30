@@ -66,7 +66,7 @@ function filterItems(items: NavSection['items']) {
       )
 
       let effectivePath = item.path
-      if (item.childPermissions && item.permission && !authStore.hasPermission(item.permission, 'read') && filteredChildren?.length) {
+      if (item.path !== '/settings' && item.childPermissions && item.permission && !authStore.hasPermission(item.permission, 'read') && filteredChildren?.length) {
         effectivePath = filteredChildren[0].path
       }
 
@@ -142,11 +142,10 @@ const handleLogout = async () => {
 
       <ScrollArea orientation="vertical" class="min-h-0 flex-1">
         <nav class="workspace-navigation" :aria-label="$t('workspace.navigation')">
-          <section v-for="section in navSections.filter(group => !group.pinBottom || group.items.some(item => item.active && item.children?.length))" :key="section.label" class="workspace-nav-group">
+          <section v-for="section in navSections.filter(group => !group.pinBottom)" :key="section.label" class="workspace-nav-group">
             <h2 v-if="section.label && !isCollapsed" class="workspace-nav-label">{{ $t(section.label) }}</h2>
             <div v-for="item in section.items" :key="item.path">
               <RouterLink
-                v-if="!section.pinBottom"
                 :to="item.path"
                 class="workspace-nav-link"
                 :data-active="item.active"
@@ -189,7 +188,10 @@ const handleLogout = async () => {
       <UserMenu :collapsed="isCollapsed" @logout="handleLogout" />
     </aside>
 
-    <main id="main-content" :class="{ 'is-thread': isThread }" class="workspace-main min-w-0 flex-1 overflow-hidden bg-background" :inert="isMobileMenuOpen">
+    <main id="main-content" :class="{ 'is-thread': isThread }" class="workspace-main flex flex-col min-w-0 flex-1 overflow-hidden bg-background" :inert="isMobileMenuOpen">
+      <RouterLink v-if="route.path.startsWith('/settings/')" to="/settings" class="flex shrink-0 items-center gap-2 border-b bg-background px-5 py-2.5 text-sm font-medium text-primary hover:underline">
+        <ChevronLeft class="size-4" /> All settings
+      </RouterLink>
       <RouterView v-slot="{ Component, route: viewRoute }">
         <Transition name="page" mode="out-in">
           <component :is="Component" :key="viewRoute.meta.stableKey ? String(viewRoute.name) : viewRoute.path" />

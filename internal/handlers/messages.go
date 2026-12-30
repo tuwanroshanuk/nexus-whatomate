@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"github.com/shridarpatil/whatomate/pkg/whatsapp"
 	"github.com/valyala/fasthttp"
 	"github.com/zerodha/fastglue"
+	"gorm.io/gorm"
 )
 
 // ============================================================================
@@ -143,6 +145,9 @@ func SLASendOptions() MessageSendOptions {
 // SendOutgoingMessage is the unified method for sending all types of WhatsApp messages.
 // It handles: text, media (image/video/audio/document), interactive (buttons/list/cta_url), and template messages.
 func (a *App) SendOutgoingMessage(ctx context.Context, req OutgoingMessageRequest, opts MessageSendOptions) (*models.Message, error) {
+	if req.Contact.Blocked {
+		return nil, fmt.Errorf("contact is blocked")
+	}
 	// 1. Create message record
 	msg := a.createOutgoingMessage(req, opts)
 
@@ -437,7 +442,7 @@ func (a *App) finalizeMessageSend(msg *models.Message, req OutgoingMessageReques
 
 		// Broadcast failure status via WebSocket so frontend updates immediately
 		if opts.BroadcastWebSocket && a.WSHub != nil {
-			a.WSHub.BroadcastToOrg(req.Account.OrganizationID, websocket.WSMessage{
+			a.broadcastConversation(req.Account.OrganizationID, req.Contact.ID, websocket.WSMessage{
 				Type: websocket.TypeStatusUpdate,
 				Payload: map[string]any{
 					"message_id":    msg.ID,
@@ -456,6 +461,15 @@ func (a *App) finalizeMessageSend(msg *models.Message, req OutgoingMessageReques
 	})
 	a.Log.Info("Message sent", "message_id", msg.ID, "wa_message_id", wamid, "type", msg.MessageType)
 
+	// Advance only a new lead on boards the sending agent can access.
+	// Booking confirmations have already moved their card to Booked.
+	if opts.SentByUserID != nil && *opts.SentByUserID != uuid.Nil {
+		boards := a.boardsFor(req.Account.OrganizationID, *opts.SentByUserID).Select("id")
+		if err := a.DB.Model(&models.BoardCard{}).Where("organization_id=? AND contact_id=? AND stage='new' AND board_id IN (?)", req.Account.OrganizationID, req.Contact.ID, boards).Update("stage", "contacted").Error; err != nil {
+			a.Log.Error("Failed to advance customer status", "error", err)
+		}
+	}
+
 	// Dispatch webhook for successful send
 	if opts.DispatchWebhook {
 		a.dispatchMessageSentWebhook(req.Account, req.Contact, msg)
@@ -463,7 +477,7 @@ func (a *App) finalizeMessageSend(msg *models.Message, req OutgoingMessageReques
 
 	// Broadcast status update via WebSocket
 	if opts.BroadcastWebSocket && a.WSHub != nil {
-		a.WSHub.BroadcastToOrg(req.Account.OrganizationID, websocket.WSMessage{
+		a.broadcastConversation(req.Account.OrganizationID, req.Contact.ID, websocket.WSMessage{
 			Type: websocket.TypeStatusUpdate,
 			Payload: map[string]any{
 				"message_id": msg.ID,
@@ -538,7 +552,7 @@ func (a *App) broadcastNewMessage(orgID uuid.UUID, msg *models.Message, contact 
 		}
 	}
 
-	a.WSHub.BroadcastToOrg(orgID, websocket.WSMessage{
+	a.broadcastConversation(orgID, contact.ID, websocket.WSMessage{
 		Type:    websocket.TypeNewMessage,
 		Payload: payload,
 	})
@@ -549,7 +563,7 @@ func (a *App) broadcastReactionUpdate(orgID uuid.UUID, messageID, contactID uuid
 	if a.WSHub == nil {
 		return
 	}
-	a.WSHub.BroadcastToOrg(orgID, websocket.WSMessage{
+	a.broadcastConversation(orgID, contactID, websocket.WSMessage{
 		Type: "reaction_update",
 		Payload: map[string]any{
 			"message_id": messageID.String(),
@@ -782,15 +796,24 @@ func (a *App) SendTemplateMessage(r *fastglue.Request) error {
 		contact = c
 	} else {
 		// Find or create contact from phone number
-		phoneNumber := req.PhoneNumber
+		phoneNumber := strings.TrimPrefix(strings.TrimSpace(req.PhoneNumber), "+")
+		if phoneNumber == "" {
+			return r.SendErrorEnvelope(400, "Enter a phone number", nil, "")
+		}
 		var c models.Contact
-		err := a.DB.Where("phone_number = ? AND organization_id = ?", phoneNumber, orgID).First(&c).Error
+		err := a.DB.Where("phone_number IN ? AND organization_id = ?", []string{phoneNumber, "+" + phoneNumber}, orgID).Order("blocked DESC").First(&c).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return r.SendErrorEnvelope(500, "Could not check contact", nil, "")
+		}
 		if err != nil {
 			// Contact not found, create new one
 			c = models.Contact{
 				BaseModel:      models.BaseModel{ID: uuid.New()},
 				OrganizationID: orgID,
 				PhoneNumber:    phoneNumber,
+			}
+			if userID != uuid.Nil && a.conversationScope(userID, orgID) == scopeAssigned {
+				c.AssignedUserID = &userID
 			}
 			if err := a.DB.Create(&c).Error; err != nil {
 				a.Log.Error("Failed to create contact", "error", err, "phone", phoneNumber)
@@ -801,6 +824,12 @@ func (a *App) SendTemplateMessage(r *fastglue.Request) error {
 		contact = &c
 	}
 
+	if userID != uuid.Nil && !a.canAccessContact(userID, orgID, contact.ID) {
+		return r.SendErrorEnvelope(404, "Contact not found", nil, "")
+	}
+	if contact.Blocked {
+		return r.SendErrorEnvelope(403, "Contact blocked", nil, "")
+	}
 	// Determine which WhatsApp account to use (explicit > template > contact > default)
 	accountName := req.AccountName
 	if accountName == "" {

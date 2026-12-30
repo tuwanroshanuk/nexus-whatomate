@@ -132,6 +132,7 @@ func (User) TableName() string {
 
 // UserOrganization represents a many-to-many relationship between users and organizations
 type UserOrganization struct {
+	ConversationScope string `gorm:"size:16;not null;default:role" json:"conversation_scope"`
 	BaseModel
 	UserID         uuid.UUID  `gorm:"type:uuid;uniqueIndex:idx_user_org;not null" json:"user_id"`
 	OrganizationID uuid.UUID  `gorm:"type:uuid;uniqueIndex:idx_user_org;not null" json:"organization_id"`
@@ -343,6 +344,7 @@ func (a *WhatsAppAccount) DecryptSecrets(encryptionKey string) {
 
 // Contact represents a WhatsApp contact/profile
 type Contact struct {
+	Blocked bool `gorm:"not null;default:false" json:"blocked"`
 	BaseModel
 	OrganizationID     uuid.UUID  `gorm:"type:uuid;index;not null" json:"organization_id"`
 	PhoneNumber        string     `gorm:"size:50;not null" json:"phone_number"`

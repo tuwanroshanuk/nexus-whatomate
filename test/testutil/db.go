@@ -119,6 +119,11 @@ func runMigrations(db *gorm.DB) error {
 		&models.CannedResponse{},
 		// Dashboard
 		&models.Widget{},
+		// Boards and scheduling
+		&models.Board{},
+		&models.BoardShare{},
+		&models.BoardCard{},
+		&models.Appointment{},
 		// Conversation Notes
 		&models.ConversationNote{},
 		// Calling / IVR

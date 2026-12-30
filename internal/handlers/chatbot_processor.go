@@ -149,16 +149,19 @@ func (a *App) processIncomingMessageFull(phoneNumberID string, msg IncomingTextM
 		return
 	}
 
-	// Handle reaction messages specially - they update existing messages, not create new ones
-	if msg.Type == "reaction" && msg.Reaction != nil {
-		a.handleIncomingReaction(account, msg.From, msg.Reaction.MessageID, msg.Reaction.Emoji, profileName)
-		return
-	}
-
 	// Get or create contact (always do this for all incoming messages)
 	contact, isNewContact, err := contactutil.GetOrCreateContact(a.DB, account.OrganizationID, msg.From, profileName)
 	if err != nil {
 		a.Log.Error("Failed to get or create contact", "from", msg.From, "error", err)
+		return
+	}
+
+	if contact.Blocked {
+		return
+	}
+	// Handle reaction messages specially - they update existing messages, not create new ones
+	if msg.Type == "reaction" && msg.Reaction != nil {
+		a.handleIncomingReaction(account, msg.From, msg.Reaction.MessageID, msg.Reaction.Emoji, profileName)
 		return
 	}
 

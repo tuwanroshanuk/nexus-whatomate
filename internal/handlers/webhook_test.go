@@ -422,8 +422,9 @@ func TestUpdateMessageStatus_FailedBroadcastsErrorMessageViaWebSocket(t *testing
 	}
 	require.NoError(t, app.DB.Create(&msg).Error)
 
-	// Register a WS client for this org
-	userID := uuid.New()
+	// Register the active owner of this conversation.
+	userID := testutil.CreateTestUser(t, app.DB, org.ID).ID
+	require.NoError(t, app.DB.Model(&contact).Update("assigned_user_id", userID).Error)
 	client := websocket.NewClient(hub, nil, userID, org.ID)
 	hub.Register(client)
 
@@ -503,8 +504,10 @@ func TestUpdateMessageStatus_DeliveredBroadcastsViaWebSocket_NoErrorMessage(t *t
 	}
 	require.NoError(t, app.DB.Create(&msg).Error)
 
-	// Register a WS client for this org
-	client := websocket.NewClient(hub, nil, uuid.New(), org.ID)
+	// Register the active owner of this conversation.
+	userID := testutil.CreateTestUser(t, app.DB, org.ID).ID
+	require.NoError(t, app.DB.Model(&contact).Update("assigned_user_id", userID).Error)
+	client := websocket.NewClient(hub, nil, userID, org.ID)
 	hub.Register(client)
 
 	deadline := time.Now().Add(2 * time.Second)

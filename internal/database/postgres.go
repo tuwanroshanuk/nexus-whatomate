@@ -106,6 +106,11 @@ func GetMigrationModels() []MigrationModel {
 		// Dashboard
 		{"Widget", &models.Widget{}},
 
+		// Boards and scheduling
+		{"Board", &models.Board{}},
+		{"BoardShare", &models.BoardShare{}},
+		{"BoardCard", &models.BoardCard{}},
+		{"Appointment", &models.Appointment{}},
 		// Conversation Notes
 		{"ConversationNote", &models.ConversationNote{}},
 

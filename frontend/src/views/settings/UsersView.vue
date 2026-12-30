@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConversationAccess from '@/components/settings/ConversationAccess.vue'
 import { ref, onMounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -31,6 +32,7 @@ const rolesStore = useRolesStore()
 const organizationsStore = useOrganizationsStore()
 
 interface UserFormData {
+  conversation_scope: string
   email: string
   password: string
   full_name: string
@@ -39,7 +41,7 @@ interface UserFormData {
   is_super_admin: boolean
 }
 
-const defaultFormData: UserFormData = { email: '', password: '', full_name: '', role_id: '', is_active: true, is_super_admin: false }
+const defaultFormData: UserFormData = { conversation_scope: 'assigned', email: '', password: '', full_name: '', role_id: '', is_active: true, is_super_admin: false }
 
 const {
   isLoading, isSubmitting, isDialogOpen, deleteDialogOpen, itemToDelete: userToDelete,
@@ -85,7 +87,7 @@ const isSuperAdmin = computed(() => authStore.user?.is_super_admin || false)
 const breadcrumbs = computed(() => [{ label: t('nav.settings'), href: '/settings' }, { label: t('nav.users') }])
 const getDefaultRoleId = () => rolesStore.roles.find(r => r.name === 'agent' && r.is_system)?.id || ''
 
-function openCreateDialog() { formData.value.role_id = getDefaultRoleId(); baseOpenCreateDialog() }
+function openCreateDialog() { baseOpenCreateDialog(); formData.value.role_id = getDefaultRoleId() }
 
 watch(() => organizationsStore.selectedOrgId, () => { fetchUsers(); rolesStore.fetchRoles() })
 onMounted(() => { fetchUsers(); rolesStore.fetchRoles() })
@@ -119,6 +121,7 @@ async function createUser() {
   isSubmitting.value = true
   try {
     await usersStore.createUser({
+      conversation_scope: formData.value.conversation_scope,
       email: formData.value.email,
       password: formData.value.password,
       full_name: formData.value.full_name,
@@ -154,11 +157,13 @@ function getRoleName(user: User) { return user.role?.name || t('users.noRole') }
 
 // Add existing user dialog
 const isAddExistingOpen = ref(false)
+const existingScope = ref('assigned')
 const addExistingEmail = ref('')
 const addExistingRoleId = ref('')
 const isAddExistingSubmitting = ref(false)
 
 function openAddExistingDialog() {
+  existingScope.value = 'assigned'
   addExistingEmail.value = ''
   addExistingRoleId.value = ''
   isAddExistingOpen.value = true
@@ -172,6 +177,7 @@ async function submitAddExisting() {
   isAddExistingSubmitting.value = true
   try {
     await organizationsStore.addMember({
+      conversation_scope: existingScope.value,
       email: addExistingEmail.value.trim(),
       role_id: addExistingRoleId.value || undefined,
     })
@@ -336,6 +342,7 @@ async function copyInviteLink() {
             </SelectContent>
           </Select>
         </div>
+        <ConversationAccess v-model="formData.conversation_scope" :super-admin="formData.is_super_admin" />
         <div v-if="isSuperAdmin" class="flex items-center justify-between border-t pt-4"><div><Label for="is_super_admin" class="font-normal cursor-pointer">{{ $t('users.superAdminLabel') }}</Label><p class="text-xs text-muted-foreground">{{ $t('users.superAdminDesc') }}</p></div><Switch id="is_super_admin" :checked="formData.is_super_admin" @update:checked="formData.is_super_admin = $event" /></div>
       </div>
     </CrudFormDialog>
@@ -367,6 +374,7 @@ async function copyInviteLink() {
               </SelectContent>
             </Select>
           </div>
+          <ConversationAccess v-model="existingScope" />
         </div>
         <DialogFooter>
           <Button variant="outline" @click="isAddExistingOpen = false">{{ $t('common.cancel') }}</Button>

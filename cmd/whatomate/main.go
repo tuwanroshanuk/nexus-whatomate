@@ -366,6 +366,7 @@ func runServer(args []string) {
 	slaProcessor := handlers.NewSLAProcessor(app, time.Minute)
 	slaCtx, slaCancel := context.WithCancel(context.Background())
 	go slaProcessor.Start(slaCtx)
+	go app.RunAppointmentNotifications(slaCtx)
 	lo.Info("SLA processor started")
 
 	// Start embedded workers
@@ -709,11 +710,21 @@ func setupRoutes(g *fastglue.Fastglue, app *handlers.App, lo logf.Logger, basePa
 	g.POST("/api/accounts/{id}/business_profile/photo", app.UpdateProfilePicture)
 
 	// Contacts
+	g.GET("/api/boards", app.ListBoards)
+	g.POST("/api/boards", app.CreateBoard)
+	g.GET("/api/boards/{id}", app.BoardDetail)
+	g.PUT("/api/boards/{id}/shares", app.ShareBoard)
+	g.PUT("/api/boards/{id}/cards", app.SaveCard)
+	g.GET("/api/boards/{id}/calendar", app.Calendar)
+	g.POST("/api/appointments", app.PublishSlots)
+	g.PUT("/api/appointments/{id}", app.UpdateAppointment)
+
 	g.GET("/api/contacts", app.ListContacts)
 	g.POST("/api/contacts", app.CreateContact)
 	g.GET("/api/contacts/{id}", app.GetContact)
 	g.PUT("/api/contacts/{id}", app.UpdateContact)
 	g.DELETE("/api/contacts/{id}", app.DeleteContact)
+	g.PUT("/api/contacts/{id}/block", app.SetContactBlock)
 	g.PUT("/api/contacts/{id}/assign", app.AssignContact)
 	g.PUT("/api/contacts/{id}/tags", app.UpdateContactTags)
 	g.GET("/api/contacts/{id}/session-data", app.GetContactSessionData)

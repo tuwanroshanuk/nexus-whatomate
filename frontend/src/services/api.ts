@@ -199,6 +199,7 @@ export const contactsService = {
   delete: (id: string) => api.delete(`/contacts/${id}`),
   setResolution: (id: string, resolved: boolean, through?: string) =>
     api.put(`/contacts/${encodeURIComponent(id)}/resolution`, { resolved, through }),
+  block: (id: string, blocked: boolean) => api.put(`/contacts/${id}/block`, { blocked }),
   clearConversation: (id: string) => api.delete(`/contacts/${id}/conversation`),
   assign: (id: string, userId: string | null) =>
     api.put(`/contacts/${id}/assign`, { user_id: userId }),
@@ -748,7 +749,7 @@ export const organizationsService = {
   list: () => api.get<{ organizations: Organization[] }>('/organizations'),
   create: (data: { name: string }) => api.post('/organizations', data),
   // Members
-  addMember: (data: { user_id?: string; email?: string; role_id?: string }) =>
+  addMember: (data: { conversation_scope?: string; user_id?: string; email?: string; role_id?: string }) =>
     api.post('/organizations/members', data),
 }
 

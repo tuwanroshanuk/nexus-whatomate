@@ -553,9 +553,10 @@ func (a *App) ListOrganizationMembers(r *fastglue.Request) error {
 
 // AddMemberRequest represents the request body for adding a member to an organization
 type AddMemberRequest struct {
-	UserID uuid.UUID  `json:"user_id"`
-	Email  string     `json:"email"`
-	RoleID *uuid.UUID `json:"role_id"`
+	ConversationScope string     `json:"conversation_scope"`
+	UserID            uuid.UUID  `json:"user_id"`
+	Email             string     `json:"email"`
+	RoleID            *uuid.UUID `json:"role_id"`
 }
 
 // AddOrganizationMember adds an existing user to the current organization
@@ -570,6 +571,12 @@ func (a *App) AddOrganizationMember(r *fastglue.Request) error {
 		return nil
 	}
 
+	if req.ConversationScope == "" {
+		req.ConversationScope = scopeAssigned
+	}
+	if !validScope(req.ConversationScope) {
+		return r.SendErrorEnvelope(400, "Invalid conversation access", nil, "")
+	}
 	// Resolve target user by user_id or email
 	var targetUser models.User
 	if req.UserID != uuid.Nil {
@@ -611,10 +618,11 @@ func (a *App) AddOrganizationMember(r *fastglue.Request) error {
 	}
 
 	userOrg := models.UserOrganization{
-		UserID:         targetUser.ID,
-		OrganizationID: orgID,
-		RoleID:         roleID,
-		IsDefault:      false,
+		ConversationScope: req.ConversationScope,
+		UserID:            targetUser.ID,
+		OrganizationID:    orgID,
+		RoleID:            roleID,
+		IsDefault:         false,
 	}
 
 	if err := a.DB.Create(&userOrg).Error; err != nil {

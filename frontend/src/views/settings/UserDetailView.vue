@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConversationAccess from '@/components/settings/ConversationAccess.vue'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -73,6 +74,7 @@ const form = ref({
   email: '',
   password: '',
   role_id: '',
+  conversation_scope: 'role',
   is_active: true,
   is_super_admin: false,
 })
@@ -109,6 +111,7 @@ function syncForm() {
     email: user.value.email,
     password: '',
     role_id: user.value.role_id || '',
+    conversation_scope: user.value.conversation_scope || 'role',
     is_active: user.value.is_active,
     is_super_admin: user.value.is_super_admin || false,
   }
@@ -140,6 +143,7 @@ async function save() {
       email: form.value.email,
       full_name: form.value.full_name,
       role_id: form.value.role_id,
+      conversation_scope: form.value.conversation_scope,
       is_active: form.value.is_active,
     }
     if (form.value.password) data.password = form.value.password
@@ -264,6 +268,7 @@ onMounted(async () => {
               </SelectContent>
             </Select>
           </div>
+          <ConversationAccess v-model="form.conversation_scope" :disabled="!canWrite" :super-admin="form.is_super_admin" />
           <div class="flex items-center justify-between">
             <Label class="text-xs font-normal cursor-pointer">{{ $t('users.accountActive') }}</Label>
             <Switch

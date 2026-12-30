@@ -458,6 +458,14 @@ func (a *App) updateMessageStatus(whatsappMsgID, statusValue string, errors []We
 
 	a.Log.Info("Updated message status", "message_id", message.ID, "status", statusValue)
 
+	// Delivery receipts can arrive after the provider accepted the booking.
+	if newStatus == models.MessageStatusFailed || newStatus == models.MessageStatusDelivered || newStatus == models.MessageStatusRead {
+		failure := ""
+		if newStatus == models.MessageStatusFailed {
+			failure = "WhatsApp could not deliver this message. Check chat before retrying."
+		}
+		a.DB.Model(&models.Appointment{}).Where("organization_id=? AND message_id=? AND status='confirmed'", message.OrganizationID, message.ID).Updates(map[string]any{"notification": newStatus, "failure": failure})
+	}
 	// Update campaign stats and recipient status if this is a campaign message
 	if message.Metadata != nil {
 		if campaignID, ok := message.Metadata["campaign_id"].(string); ok && campaignID != "" {
@@ -492,7 +500,7 @@ func (a *App) updateMessageStatus(whatsappMsgID, statusValue string, errors []We
 		if errMsg, ok := updates["error_message"].(string); ok && errMsg != "" {
 			wsPayload["error_message"] = errMsg
 		}
-		a.WSHub.BroadcastToOrg(message.OrganizationID, websocket.WSMessage{
+		a.broadcastConversation(message.OrganizationID, message.ContactID, websocket.WSMessage{
 			Type:    websocket.TypeStatusUpdate,
 			Payload: wsPayload,
 		})
@@ -652,6 +660,9 @@ func (a *App) processMessageEcho(phoneNumberID string, msg IncomingTextMessage) 
 	}
 
 	// Store BSUID if provided and not already set
+	if contact.Blocked {
+		return
+	}
 	if msg.FromUserID != "" && contact.BSUID != msg.FromUserID {
 		a.DB.Model(contact).Update("bsuid", msg.FromUserID)
 		contact.BSUID = msg.FromUserID

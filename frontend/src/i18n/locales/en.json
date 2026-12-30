@@ -340,6 +340,7 @@
     "Widget": "Widget"
   },
   "nav": {
+    "boards": "Boards & calendar",
     "dashboard": "Dashboard",
     "chat": "Chat",
     "contacts": "Contacts",

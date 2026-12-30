@@ -140,6 +140,8 @@ func TestApp_ExportData_Contacts_OnlyOwnOrg(t *testing.T) {
 	// Create contacts in BOTH orgs.
 	c1 := testutil.CreateTestContactWith(t, app.DB, orgA.ID, testutil.WithPhoneNumber("+11111111"))
 	c2 := testutil.CreateTestContactWith(t, app.DB, orgA.ID, testutil.WithPhoneNumber("+22222222"))
+	require.NoError(t, app.DB.Model(c1).Update("assigned_user_id", userA.ID).Error)
+	require.NoError(t, app.DB.Model(c2).Update("assigned_user_id", userA.ID).Error)
 	// Other org contact MUST NOT appear in user A's export.
 	other := testutil.CreateTestContactWith(t, app.DB, orgB.ID, testutil.WithPhoneNumber("+99999999"))
 
@@ -277,6 +279,7 @@ func TestApp_ExportData_CSVInjectionEscaped(t *testing.T) {
 	require.NoError(t, app.DB.Create(&models.Contact{
 		BaseModel:      models.BaseModel{ID: uuid.New()},
 		OrganizationID: org.ID,
+		AssignedUserID: &user.ID,
 		PhoneNumber:    "+1234",
 		ProfileName:    "=cmd|'/c calc'!A1",
 	}).Error)

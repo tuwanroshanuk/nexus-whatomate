@@ -166,7 +166,7 @@ func (a *App) ListAgentTransfers(r *fastglue.Request) error {
 	// Build query with conditional JOINs for better performance
 	query := a.DB.Table("agent_transfers").
 		Select(strings.Join(selectCols, ", ")).
-		Where("agent_transfers.organization_id = ?", orgID).
+		Where("agent_transfers.organization_id = ?", orgID).Where("agent_transfers.contact_id IN (?)", a.visibleContacts(userID, orgID).Select("id")).
 		Order(orderBy)
 
 	// Only add JOINs for requested relations (lazy loading)
@@ -229,7 +229,7 @@ func (a *App) ListAgentTransfers(r *fastglue.Request) error {
 
 	// Get total count before pagination (for frontend to know if more exist)
 	var totalCount int64
-	countQuery := a.DB.Table("agent_transfers").Where("agent_transfers.organization_id = ?", orgID)
+	countQuery := a.DB.Table("agent_transfers").Where("agent_transfers.organization_id = ?", orgID).Where("agent_transfers.contact_id IN (?)", a.visibleContacts(userID, orgID).Select("id"))
 	if status != "" {
 		countQuery = countQuery.Where("agent_transfers.status = ?", status)
 	}
@@ -416,7 +416,7 @@ func (a *App) CreateAgentTransfer(r *fastglue.Request) error {
 	}
 
 	// Get contact
-	contact, err := findByIDAndOrg[models.Contact](a.DB, r, contactID, orgID, "Contact")
+	contact, err := findByIDAndOrg[models.Contact](a.visibleContacts(userID, orgID), r, contactID, orgID, "Contact")
 	if err != nil {
 		return nil
 	}
@@ -639,6 +639,9 @@ func (a *App) ResumeFromTransfer(r *fastglue.Request) error {
 		return nil
 	}
 
+	if !a.canAccessContact(userID, orgID, transfer.ContactID) {
+		return r.SendErrorEnvelope(404, "Transfer not found", nil, "")
+	}
 	if transfer.Status != models.TransferStatusActive {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Transfer is not active", nil, "")
 	}
@@ -705,6 +708,29 @@ func (a *App) AssignAgentTransfer(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Transfer not found", nil, "")
 	}
 
+	if req.AgentID != nil && *req.AgentID != "" && !hasWriteAccess {
+		return r.SendErrorEnvelope(403, "You don't have permission to assign transfers to others", nil, "")
+	}
+	// An eligible self-pickup can acquire a free queue item. Never allow
+	// a restricted agent to take another user's chat by transfer ID.
+	selfPickup := req.TeamID == nil && transfer.AgentID == nil && (req.AgentID == nil && !hasWriteAccess || req.AgentID != nil && *req.AgentID == userID.String()) && a.HasPermission(userID, models.ResourceTransfers, models.ActionPickup, orgID)
+	if selfPickup && transfer.TeamID != nil {
+		var n int64
+		a.DB.Model(&models.TeamMember{}).Where("team_id=? AND user_id=?", *transfer.TeamID, userID).Count(&n)
+		selfPickup = n > 0
+	}
+	if selfPickup {
+		settings, _ := a.getChatbotSettingsCached(orgID, "")
+		if settings != nil && !settings.AgentAssignment.AllowQueuePickup && !hasWriteAccess {
+			return r.SendErrorEnvelope(403, "Queue pickup is not allowed", nil, "")
+		}
+		if a.conversationScope(userID, orgID) == "" || transfer.Contact == nil || (transfer.Contact.AssignedUserID != nil && *transfer.Contact.AssignedUserID != userID) {
+			selfPickup = false
+		}
+	}
+	if !selfPickup && !a.canAccessContact(userID, orgID, transfer.ContactID) {
+		return r.SendErrorEnvelope(404, "Transfer not found", nil, "")
+	}
 	if transfer.Status != models.TransferStatusActive {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Transfer is not active", nil, "")
 	}
@@ -774,11 +800,23 @@ func (a *App) AssignAgentTransfer(r *fastglue.Request) error {
 		a.UpdateSLAOnPickup(&transfer)
 	}
 
-	if err := a.DB.Save(&transfer).Error; err != nil {
-		a.Log.Error("Failed to assign transfer", "error", err, "transfer_id", transfer.ID)
+	result := a.DB.Model(&models.AgentTransfer{}).
+		Where("id=? AND organization_id=? AND status=? AND agent_id IS NOT DISTINCT FROM ?", transfer.ID, orgID, models.TransferStatusActive, previousAgentID).
+		Updates(map[string]any{
+			"agent_id":        transfer.AgentID,
+			"team_id":         transfer.TeamID,
+			"picked_up_at":    transfer.SLA.PickedUpAt,
+			"sla_breached":    transfer.SLA.Breached,
+			"sla_breached_at": transfer.SLA.BreachedAt,
+		})
+	if result.Error != nil {
+		a.Log.Error("Failed to assign transfer", "error", result.Error, "transfer_id", transfer.ID)
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to assign transfer", nil, "")
 	}
 
+	if result.RowsAffected == 0 {
+		return r.SendErrorEnvelope(409, "Transfer was already updated", nil, "")
+	}
 	// Update contact assignment using the same rule as pickup / auto-assign:
 	// only pin the relationship manager when AssignToSameAgent is enabled and
 	// the contact has no existing manager. Active transfers already grant the
@@ -842,8 +880,12 @@ func (a *App) PickNextTransfer(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusUnauthorized, "Unauthorized", nil, "")
 	}
 
+	scope := a.conversationScope(userID, orgID)
+	if scope == "" {
+		return r.SendErrorEnvelope(403, "Active membership required", nil, "")
+	}
 	// Check permissions - users with write permission have full access
-	hasFullAccess := a.HasPermission(userID, models.ResourceTransfers, models.ActionWrite, orgID)
+	hasFullAccess := scope == scopeAll && a.HasPermission(userID, models.ResourceTransfers, models.ActionWrite, orgID)
 	hasPickupPermission := a.HasPermission(userID, models.ResourceTransfers, models.ActionPickup, orgID)
 
 	// Check if agent queue pickup is allowed (use cache)
@@ -1117,7 +1159,8 @@ func (a *App) broadcastTransferCreated(transfer *models.AgentTransfer, contact *
 		payload["team_id"] = transfer.TeamID.String()
 	}
 
-	a.WSHub.BroadcastToOrg(transfer.OrganizationID, websocket.WSMessage{
+	a.refreshInbox(transfer.OrganizationID)
+	a.broadcastConversation(transfer.OrganizationID, transfer.ContactID, websocket.WSMessage{
 		Type:    websocket.TypeAgentTransfer,
 		Payload: payload,
 	})
@@ -1141,7 +1184,8 @@ func (a *App) broadcastTransferResumed(transfer *models.AgentTransfer) {
 		payload["resumed_by"] = transfer.ResumedBy.String()
 	}
 
-	a.WSHub.BroadcastToOrg(transfer.OrganizationID, websocket.WSMessage{
+	a.refreshInbox(transfer.OrganizationID)
+	a.broadcastConversation(transfer.OrganizationID, transfer.ContactID, websocket.WSMessage{
 		Type:    websocket.TypeAgentTransferResume,
 		Payload: payload,
 	})
@@ -1170,7 +1214,8 @@ func (a *App) broadcastTransferAssigned(transfer *models.AgentTransfer) {
 		payload["team_id"] = nil
 	}
 
-	a.WSHub.BroadcastToOrg(transfer.OrganizationID, websocket.WSMessage{
+	a.refreshInbox(transfer.OrganizationID)
+	a.broadcastConversation(transfer.OrganizationID, transfer.ContactID, websocket.WSMessage{
 		Type:    websocket.TypeAgentTransferAssign,
 		Payload: payload,
 	})

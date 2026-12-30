@@ -124,13 +124,16 @@ const usersStore = useUsersStore()
 const transfersStore = useTransfersStore()
 const tagsStore = useTagsStore()
 const notesStore = useNotesStore()
-const inboxViews = ['all', 'mine', 'unassigned'] as const
+const allViews = ['all', 'mine', 'unassigned'] as const
 const selectedInboxView = computed(() => {
   const view = route.query.view
+  if (authStore.user?.conversation_scope === 'assigned' && view !== 'resolved') return 'mine'
   return view === 'mine' || view === 'unassigned' || view === 'resolved' ? view : 'all'
 })
 
-function setInboxView(view: typeof inboxViews[number] | 'resolved') {
+const inboxViews = computed(() => authStore.user?.conversation_scope === 'assigned' ? ['mine'] as const : allViews)
+
+function setInboxView(view: typeof allViews[number] | 'resolved') {
   router.replace({ query: { ...route.query, view: view === 'all' ? undefined : view } })
 }
 
@@ -281,14 +284,32 @@ async function openTemplatePicker() {
   btn?.click()
 }
 
+async function toggleBlocked() {
+  const contact = contactsStore.currentContact
+  if (!contact) return
+  const blocked = !contact.blocked
+  if (blocked && !window.confirm('Block this contact in this workspace? New messages and calls will be ignored. Outgoing messages, campaigns and appointment confirmations will stop. You can unblock them here.')) return
+  try {
+    await contactsService.block(contact.id, blocked)
+    contact.blocked = blocked
+    toast.success(blocked ? 'Contact blocked' : 'Contact unblocked')
+  } catch (err) {
+    toast.error('Could not change the block. Please try again.')
+  }
+}
+
 async function clearCurrentConversation() {
   const contact = contactsStore.currentContact
   if (!contact) return
   if (!await confirmRemoval(`Permanently delete the conversation with ${contact.profile_name || contact.phone_number}? All messages, notes and conversation state will be removed. The contact and call history will remain. This cannot be undone.`)) return
   try {
     await contactsService.clearConversation(contact.id)
-    contactsStore.clearMessages()
-    contact.last_message_at = undefined
+    if (contactsStore.currentContact?.id === contact.id) {
+      contactsStore.setCurrentContact(null)
+      contactsStore.clearMessages()
+      notesStore.clearNotes()
+      await router.replace({ path: '/chat', query: route.query })
+    }
     await contactsStore.fetchContacts()
     toast.success('Conversation permanently deleted')
   } catch (err: any) {
@@ -1977,7 +1998,7 @@ async function sendMediaMessage() {
           </div>
           <div class="flex items-center gap-1">
             <CallButton
-              v-if="contactsStore.currentContact?.phone_number && selectedAccount"
+              v-if="contactsStore.currentContact?.phone_number && !contactsStore.currentContact.blocked && selectedAccount"
               :contact-id="contactsStore.currentContact.id"
               :contact-phone="contactsStore.currentContact.phone_number"
               :contact-name="contactsStore.currentContact.name || contactsStore.currentContact.phone_number"
@@ -2009,9 +2030,15 @@ async function sendMediaMessage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuLabel>{{ $t('chat.contactOptions') }}</DropdownMenuLabel>
+                <DropdownMenuItem v-if="authStore.hasPermission('chat','write')" @click="router.push({ path: '/boards', query: { customer: contactsStore.currentContact.id } })">
+                  <UserPlus class="mr-2 size-4" />Customer status &amp; appointment
+                </DropdownMenuItem>
                 <DropdownMenuItem id="notes-button" @click="isNotesPanelOpen = !isNotesPanelOpen"><StickyNote class="mr-2 size-4" />{{ $t('chat.internalNotes') }} <span id="notes-badge" v-if="notesStore.notes.length">({{ notesStore.notes.length }})</span></DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem class="text-red-500 focus:text-red-500" @click="clearCurrentConversation">
+                <DropdownMenuItem v-if="authStore.hasPermission('chat', 'write')" @click="toggleBlocked">
+                  <UserX class="mr-2 size-4" />{{ contactsStore.currentContact.blocked ? 'Unblock contact' : 'Block contact' }}
+                </DropdownMenuItem>
+                <DropdownMenuItem v-if="authStore.hasPermission('chat', 'write')" class="text-red-500 focus:text-red-500" @click="clearCurrentConversation">
                   <Trash2 class="mr-2 h-4 w-4" />
                   <span>Delete conversation permanently</span>
                 </DropdownMenuItem>
@@ -2479,9 +2506,12 @@ async function sendMediaMessage() {
         </ScrollArea>
         </div>
 
-        <!-- Service window expired banner -->
+        <div v-if="contactsStore.currentContact.blocked" class="flex items-center justify-between border-t bg-background px-6 py-4 text-sm">
+          <span>Blocked in this workspace. Messages and calls are paused.</span>
+          <Button v-if="authStore.hasPermission('chat', 'write')" variant="outline" @click="toggleBlocked">Unblock</Button>
+        </div>
         <div
-          v-if="isServiceWindowExpired"
+          v-else-if="isServiceWindowExpired"
           class="px-4 py-2.5 border-t border-red-500/20 bg-red-500/10 flex items-center gap-2"
         >
           <Clock class="h-4 w-4 text-red-500 shrink-0" />
@@ -2510,7 +2540,7 @@ async function sendMediaMessage() {
         </div>
 
         <!-- Message Input -->
-        <div :class="composerExpanded ? 'fixed inset-0 z-[80] bg-background p-4 flex flex-col sm:p-6' : 'inbox-compose-area'">
+        <div v-if="!contactsStore.currentContact.blocked" :class="composerExpanded ? 'fixed inset-0 z-[80] bg-background p-4 flex flex-col sm:p-6' : 'inbox-compose-area'">
           <div v-if="composerExpanded" class="mb-4 flex items-center justify-between border-b border-gray-200 pb-4">
             <div>
               <h2 class="text-xl font-semibold text-foreground">Compose Message</h2>

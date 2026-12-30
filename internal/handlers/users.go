@@ -6,20 +6,24 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shridarpatil/whatomate/internal/models"
+	"github.com/shridarpatil/whatomate/internal/websocket"
 	"github.com/valyala/fasthttp"
 	"github.com/zerodha/fastglue"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // UserRequest represents the request body for creating/updating a user.
 // Note: is_super_admin is intentionally excluded to prevent mass assignment.
 // Super admin status changes are handled via parseSuperAdminField.
 type UserRequest struct {
-	Email    string     `json:"email"`
-	Password string     `json:"password"`
-	FullName string     `json:"full_name"`
-	RoleID   *uuid.UUID `json:"role_id"`
-	IsActive *bool      `json:"is_active"`
+	ConversationScope *string    `json:"conversation_scope"`
+	Email             string     `json:"email"`
+	Password          string     `json:"password"`
+	FullName          string     `json:"full_name"`
+	RoleID            *uuid.UUID `json:"role_id"`
+	IsActive          *bool      `json:"is_active"`
 }
 
 // superAdminField is used to extract is_super_admin separately from the request body.
@@ -39,19 +43,20 @@ func parseSuperAdminField(r *fastglue.Request) *bool {
 
 // UserResponse represents the response for a user (without sensitive data)
 type UserResponse struct {
-	ID             uuid.UUID    `json:"id"`
-	Email          string       `json:"email"`
-	FullName       string       `json:"full_name"`
-	RoleID         *uuid.UUID   `json:"role_id,omitempty"`
-	Role           *RoleInfo    `json:"role,omitempty"`
-	IsActive       bool         `json:"is_active"`
-	IsAvailable    bool         `json:"is_available"`
-	IsSuperAdmin   bool         `json:"is_super_admin"`
-	IsMember       bool         `json:"is_member"`
-	OrganizationID uuid.UUID    `json:"organization_id"`
-	Settings       models.JSONB `json:"settings,omitempty"`
-	CreatedAt      string       `json:"created_at"`
-	UpdatedAt      string       `json:"updated_at"`
+	ConversationScope string       `json:"conversation_scope,omitempty"`
+	ID                uuid.UUID    `json:"id"`
+	Email             string       `json:"email"`
+	FullName          string       `json:"full_name"`
+	RoleID            *uuid.UUID   `json:"role_id,omitempty"`
+	Role              *RoleInfo    `json:"role,omitempty"`
+	IsActive          bool         `json:"is_active"`
+	IsAvailable       bool         `json:"is_available"`
+	IsSuperAdmin      bool         `json:"is_super_admin"`
+	IsMember          bool         `json:"is_member"`
+	OrganizationID    uuid.UUID    `json:"organization_id"`
+	Settings          models.JSONB `json:"settings,omitempty"`
+	CreatedAt         string       `json:"created_at"`
+	UpdatedAt         string       `json:"updated_at"`
 }
 
 // PermissionInfo represents permission info in role response
@@ -154,7 +159,9 @@ func (a *App) ListUsers(r *fastglue.Request) error {
 			Find(&orgMemberships)
 	}
 	orgRoleMap := make(map[uuid.UUID]*models.CustomRole, len(orgMemberships))
+	scopes := make(map[uuid.UUID]string)
 	for _, m := range orgMemberships {
+		scopes[m.UserID] = m.ConversationScope
 		if m.Role != nil {
 			orgRoleMap[m.UserID] = m.Role
 		}
@@ -175,6 +182,7 @@ func (a *App) ListUsers(r *fastglue.Request) error {
 			user.RoleID = &orgRole.ID
 		}
 		resp := userToResponse(user)
+		resp.ConversationScope = scopes[user.ID]
 		resp.IsMember = homeOrgMap[user.ID] != orgID
 		response[i] = resp
 	}
@@ -221,6 +229,7 @@ func (a *App) GetUser(r *fastglue.Request) error {
 	}
 
 	resp := userToResponse(user)
+	resp.ConversationScope = userOrg.ConversationScope
 	resp.IsMember = user.OrganizationID != orgID
 	return r.SendEnvelope(resp)
 }
@@ -237,6 +246,13 @@ func (a *App) CreateUser(r *fastglue.Request) error {
 		return nil
 	}
 
+	scope := scopeAssigned
+	if req.ConversationScope != nil {
+		scope = *req.ConversationScope
+	}
+	if !validScope(scope) {
+		return r.SendErrorEnvelope(400, "Invalid conversation access", nil, "")
+	}
 	// Validate required fields
 	if req.Email == "" || req.Password == "" || req.FullName == "" {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Email, password, and full_name are required", nil, "")
@@ -288,37 +304,21 @@ func (a *App) CreateUser(r *fastglue.Request) error {
 	// Check for soft-deleted user with same email and restore them
 	var softDeleted models.User
 	if err := a.DB.Unscoped().Where("email = ? AND deleted_at IS NOT NULL", req.Email).First(&softDeleted).Error; err == nil {
-		// Restore the soft-deleted user with new details
-		if err := a.DB.Unscoped().Model(&softDeleted).Updates(map[string]any{
-			"deleted_at":      nil,
-			"organization_id": orgID,
-			"password_hash":   string(hashedPassword),
-			"full_name":       req.FullName,
-			"role_id":         roleID,
-			"is_active":       true,
-			"is_super_admin":  isSuperAdmin,
-		}).Error; err != nil {
-			a.Log.Error("Failed to restore user", "error", err)
-			return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to create user", nil, "")
+		err := a.DB.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Unscoped().Model(&softDeleted).Updates(map[string]any{
+				"deleted_at": nil, "organization_id": orgID, "password_hash": string(hashedPassword),
+				"full_name": req.FullName, "role_id": roleID, "is_active": true, "is_super_admin": isSuperAdmin,
+			}).Error; err != nil {
+				return err
+			}
+			return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "user_id"}, {Name: "organization_id"}}, DoUpdates: clause.AssignmentColumns([]string{"deleted_at", "role_id", "is_default", "conversation_scope"})}).Create(&models.UserOrganization{
+				UserID: softDeleted.ID, OrganizationID: orgID, RoleID: roleID, IsDefault: true, ConversationScope: scope,
+			}).Error
+		})
+		if err != nil {
+			return r.SendErrorEnvelope(500, "Failed to restore user", nil, "")
 		}
-
-		// Restore or create UserOrganization entry
-		var existingOrg models.UserOrganization
-		if err := a.DB.Unscoped().Where("user_id = ? AND organization_id = ?", softDeleted.ID, orgID).First(&existingOrg).Error; err == nil {
-			a.DB.Unscoped().Model(&existingOrg).Updates(map[string]any{
-				"deleted_at": nil,
-				"role_id":    roleID,
-				"is_default": true,
-			})
-		} else {
-			a.DB.Create(&models.UserOrganization{
-				UserID:         softDeleted.ID,
-				OrganizationID: orgID,
-				RoleID:         roleID,
-				IsDefault:      true,
-			})
-		}
-
+		a.InvalidateUserPermissionsCache(softDeleted.ID)
 		// Load role for response
 		if roleID != nil {
 			var role models.CustomRole
@@ -336,7 +336,9 @@ func (a *App) CreateUser(r *fastglue.Request) error {
 		a.logAudit(orgID, userID,
 			"user", softDeleted.ID, models.AuditActionCreated, nil, userAuditSnapshot(&softDeleted))
 
-		return r.SendEnvelope(userToResponse(softDeleted))
+		resp := userToResponse(softDeleted)
+		resp.ConversationScope = scope
+		return r.SendEnvelope(resp)
 	}
 
 	user := models.User{
@@ -349,30 +351,24 @@ func (a *App) CreateUser(r *fastglue.Request) error {
 		IsSuperAdmin:   isSuperAdmin,
 	}
 
-	if err := a.DB.Create(&user).Error; err != nil {
+	if err := a.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&user).Error; err != nil {
+			return err
+		}
+		return tx.Create(&models.UserOrganization{UserID: user.ID, OrganizationID: orgID, RoleID: roleID, IsDefault: true, ConversationScope: scope}).Error
+	}); err != nil {
 		a.Log.Error("Failed to create user", "error", err)
-		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to create user", nil, "")
+		return r.SendErrorEnvelope(500, "Failed to create user", nil, "")
 	}
-
-	// Create UserOrganization entry
-	userOrg := models.UserOrganization{
-		UserID:         user.ID,
-		OrganizationID: orgID,
-		RoleID:         roleID,
-		IsDefault:      true,
-	}
-	if err := a.DB.Create(&userOrg).Error; err != nil {
-		a.Log.Error("Failed to create user organization entry", "error", err)
-		// Non-fatal: user was already created
-	}
-
 	// Load role for response
 	a.DB.Preload("Role").First(&user, user.ID)
 
 	a.logAudit(orgID, userID,
 		"user", user.ID, models.AuditActionCreated, nil, userAuditSnapshot(&user))
 
-	return r.SendEnvelope(userToResponse(user))
+	resp := userToResponse(user)
+	resp.ConversationScope = scope
+	return r.SendEnvelope(resp)
 }
 
 // UpdateUser updates a user
@@ -427,14 +423,40 @@ func (a *App) UpdateUser(r *fastglue.Request) error {
 	}
 
 	// Only users with users:write permission can change roles
-	if req.RoleID != nil && !a.HasPermission(currentUserID, models.ResourceUsers, models.ActionWrite, orgID) {
+	if (req.RoleID != nil || req.ConversationScope != nil) && !a.HasPermission(currentUserID, models.ResourceUsers, models.ActionWrite, orgID) {
 		return r.SendErrorEnvelope(fasthttp.StatusForbidden, "Insufficient permissions to change roles", nil, "")
 	}
 
-	// For cross-org members, only allow role updates
+	changes := map[string]any{}
+	if req.ConversationScope != nil {
+		if !validScope(*req.ConversationScope) {
+			return r.SendErrorEnvelope(400, "Invalid conversation access", nil, "")
+		}
+		changes["conversation_scope"] = *req.ConversationScope
+	}
+	if req.RoleID != nil {
+		changes["role_id"] = *req.RoleID
+	}
+	updateMembership := func(tx *gorm.DB) error {
+		if len(changes) == 0 {
+			return nil
+		}
+		result := tx.Model(&models.UserOrganization{}).Where("user_id=? AND organization_id=?", id, orgID).Updates(changes)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	}
+	// Cross-org changes apply to this membership only.
 	if isMember {
+		if req.RoleID == nil && req.ConversationScope != nil {
+			req.RoleID = user.RoleID
+		}
 		if req.RoleID == nil {
-			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Only role can be updated for organization members", nil, "")
+			return r.SendErrorEnvelope(400, "Role required for member update", nil, "")
 		}
 		// Validate role exists and belongs to org
 		var newRole models.CustomRole
@@ -442,9 +464,7 @@ func (a *App) UpdateUser(r *fastglue.Request) error {
 			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Invalid role", nil, "")
 		}
 		// Update role in user_organizations only
-		if err := a.DB.Model(&models.UserOrganization{}).
-			Where("user_id = ? AND organization_id = ?", id, orgID).
-			Update("role_id", req.RoleID).Error; err != nil {
+		if err := updateMembership(a.DB); err != nil {
 			a.Log.Error("Failed to update member role", "error", err)
 			return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to update member role", nil, "")
 		}
@@ -459,6 +479,7 @@ func (a *App) UpdateUser(r *fastglue.Request) error {
 
 		resp := userToResponse(user)
 		resp.IsMember = true
+		resp.ConversationScope = a.updatedConversationScope(orgID, id, req.ConversationScope)
 		return r.SendEnvelope(resp)
 	}
 
@@ -524,27 +545,26 @@ func (a *App) UpdateUser(r *fastglue.Request) error {
 		user.IsSuperAdmin = *saField
 	}
 
-	if err := a.DB.Save(&user).Error; err != nil {
-		a.Log.Error("Failed to update user", "error", err)
-		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to update user", nil, "")
+	if err := a.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(&user).Error; err != nil {
+			return err
+		}
+		return updateMembership(tx)
+	}); err != nil {
+		return r.SendErrorEnvelope(500, "Failed to update user", nil, "")
 	}
-
-	// Invalidate permissions cache if role changed
-	if roleChanged {
-		// Sync role change to UserOrganization for this org
-		a.DB.Model(&models.UserOrganization{}).
-			Where("user_id = ? AND organization_id = ?", user.ID, orgID).
-			Update("role_id", user.RoleID)
+	if roleChanged || req.ConversationScope != nil || req.IsActive != nil {
 		a.InvalidateUserPermissionsCache(user.ID)
 	}
-
 	// Load role for response
 	a.DB.Preload("Role").First(&user, user.ID)
 
 	a.logAudit(orgID, currentUserID,
 		"user", user.ID, models.AuditActionUpdated, oldSnap, userAuditSnapshot(&user))
 
-	return r.SendEnvelope(userToResponse(user))
+	resp := userToResponse(user)
+	resp.ConversationScope = a.updatedConversationScope(orgID, id, req.ConversationScope)
+	return r.SendEnvelope(resp)
 }
 
 // DeleteUser deletes a user or removes a member from the organization
@@ -682,7 +702,9 @@ func (a *App) GetCurrentUser(r *fastglue.Request) error {
 		}
 	}
 
-	return r.SendEnvelope(userToResponse(user))
+	resp := userToResponse(user)
+	resp.ConversationScope = a.conversationScope(userID, orgID)
+	return r.SendEnvelope(resp)
 }
 
 // splitPermission splits a "resource:action" string
@@ -984,4 +1006,13 @@ func (a *App) UpdateAvailability(r *fastglue.Request) error {
 		"break_started_at":   breakStartedAt,
 		"transfers_to_queue": transfersReturned,
 	})
+}
+
+func (a *App) updatedConversationScope(org, user uuid.UUID, changed *string) string {
+	if changed != nil && a.WSHub != nil {
+		a.WSHub.BroadcastToUser(org, user, websocket.WSMessage{Type: websocket.TypePermissionsUpdated, Payload: map[string]any{"conversation_access": true}})
+	}
+	var membership models.UserOrganization
+	a.DB.Where("organization_id=? AND user_id=?", org, user).First(&membership)
+	return membership.ConversationScope
 }

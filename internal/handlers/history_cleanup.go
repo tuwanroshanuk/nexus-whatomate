@@ -5,6 +5,7 @@ import (
 	"github.com/valyala/fasthttp"
 	"github.com/zerodha/fastglue"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ClearCallHistory soft-deletes only terminal call log records visible to the
@@ -48,7 +49,7 @@ func (a *App) ClearCallHistory(r *fastglue.Request) error {
 // contact to a clean state. Contact identity, tags, metadata, call permissions,
 // and call history remain because they are not part of the chat conversation.
 func (a *App) DeleteConversation(r *fastglue.Request) error {
-	orgID, _, err := a.requireAuth(r, models.ResourceChat, models.ActionWrite)
+	orgID, userID, err := a.requireAuth(r, models.ResourceChat, models.ActionWrite)
 	if err != nil {
 		return nil
 	}
@@ -58,13 +59,14 @@ func (a *App) DeleteConversation(r *fastglue.Request) error {
 		return nil
 	}
 
-	var contact models.Contact
-	if err := a.DB.Where("id = ? AND organization_id = ?", contactID, orgID).First(&contact).Error; err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Contact not found", nil, "")
-	}
+	scope := a.conversationScope(userID, orgID)
 
 	var counts conversationDeleteCounts
 	if err := a.DB.Transaction(func(tx *gorm.DB) error {
+		var contact models.Contact
+		if err := scopeConversations(tx, scope, userID).Clauses(clause.Locking{Strength: "UPDATE"}).First(&contact, "id=? AND organization_id=?", contactID, orgID).Error; err != nil {
+			return err
+		}
 		var deleteErr error
 		counts, deleteErr = hardDeleteConversationData(tx, orgID, contactID, false)
 		if deleteErr != nil {
@@ -73,6 +75,7 @@ func (a *App) DeleteConversation(r *fastglue.Request) error {
 		return tx.Model(&models.Contact{}).
 			Where("id = ? AND organization_id = ?", contactID, orgID).
 			Updates(map[string]any{
+				"resolved_through":        nil,
 				"last_message_at":         nil,
 				"last_message_preview":    "",
 				"last_inbound_at":         nil,
@@ -82,10 +85,14 @@ func (a *App) DeleteConversation(r *fastglue.Request) error {
 				"chatbot_reminder_sent":   false,
 			}).Error
 	}); err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return r.SendErrorEnvelope(404, "Contact not found", nil, "")
+		}
 		a.Log.Error("Failed to permanently delete conversation", "error", err, "org_id", orgID, "contact_id", contactID)
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to permanently delete conversation", nil, "")
 	}
 
+	a.refreshInbox(orgID)
 	return r.SendEnvelope(map[string]any{
 		"status":                   "permanently_deleted",
 		"deleted_messages":         counts.Messages,

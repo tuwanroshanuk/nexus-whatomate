@@ -160,11 +160,11 @@ func TestApp_ListAgentTransfers_AgentRoleFiltering(t *testing.T) {
 	// Create another agent
 	otherAgent := createTestAgent(t, app, org.ID)
 
-	// Create transfers: one assigned to agent, one to other agent, one unassigned
+	// Each chat has one live transfer. This member explicitly sees the open queue.
+	require.NoError(t, app.DB.Model(&models.UserOrganization{}).Where("user_id=? AND organization_id=?", agent.ID, org.ID).Update("conversation_scope", "unassigned").Error)
 	_ = createTestTransfer(t, app, org.ID, contact.ID, account.Name, models.TransferStatusActive, &agent.ID)
-	_ = createTestTransfer(t, app, org.ID, contact.ID, account.Name, models.TransferStatusActive, &otherAgent.ID)
-	_ = createTestTransfer(t, app, org.ID, contact.ID, account.Name, models.TransferStatusActive, nil) // Unassigned (general queue)
-
+	_ = createTestTransfer(t, app, org.ID, testutil.CreateTestContact(t, app.DB, org.ID).ID, account.Name, models.TransferStatusActive, &otherAgent.ID)
+	_ = createTestTransfer(t, app, org.ID, testutil.CreateTestContact(t, app.DB, org.ID).ID, account.Name, models.TransferStatusActive, nil)
 	// Agent should only see their assigned transfers + general queue
 	req := testutil.NewGETRequest(t)
 	testutil.SetAuthContext(req, org.ID, agent.ID)

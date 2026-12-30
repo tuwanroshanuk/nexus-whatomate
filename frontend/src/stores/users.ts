@@ -10,6 +10,7 @@ export interface UserRole {
 }
 
 export interface User {
+  conversation_scope?: string
   id: string
   email: string
   full_name: string
@@ -24,6 +25,7 @@ export interface User {
 }
 
 export interface CreateUserData {
+  conversation_scope?: string
   email: string
   password: string
   full_name: string
@@ -32,6 +34,7 @@ export interface CreateUserData {
 }
 
 export interface UpdateUserData {
+  conversation_scope?: string
   email?: string
   password?: string
   full_name?: string

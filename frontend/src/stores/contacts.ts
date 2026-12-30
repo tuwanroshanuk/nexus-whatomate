@@ -15,6 +15,7 @@ function normalizeContactSearch(raw: string): string {
 }
 
 export interface Contact {
+  blocked?: boolean
   id: string
   phone_number: string
   name: string
@@ -181,9 +182,22 @@ export const useContactsStore = defineStore('contacts', () => {
     }
   }
 
+  let selectionRequest = 0
+  function resetInbox() {
+    ++selectionRequest
+    ++contactListRequest
+    contacts.value = []
+    contactsTotal.value = 0
+    setCurrentContact(null)
+    clearMessages()
+    searchQuery.value = ''
+    selectedTags.value = []
+  }
   async function fetchContact(id: string) {
+    const request = ++selectionRequest
     try {
       const response = await contactsService.get(id)
+      if (request !== selectionRequest) return null
       // API returns { status: "success", data: { ... } }
       const data = response.data.data || response.data
       currentContact.value = data
@@ -201,6 +215,7 @@ export const useContactsStore = defineStore('contacts', () => {
     messages.value = []
     try {
       const response = await messagesService.list(contactId, params)
+      if (currentContact.value?.id !== contactId) return
       // API returns { status: "success", data: { messages: [...], has_more: boolean } }
       const data = response.data.data || response.data
       messages.value = data.messages || []
@@ -223,6 +238,7 @@ export const useContactsStore = defineStore('contacts', () => {
       const oldestMessageId = messages.value[0].id
       const response = await messagesService.list(contactId, { before_id: oldestMessageId, account })
       const data = response.data.data || response.data
+      if (currentContact.value?.id !== contactId) return
       const olderMessages = data.messages || []
 
       if (olderMessages.length > 0) {
@@ -410,6 +426,7 @@ export const useContactsStore = defineStore('contacts', () => {
     contactsTotal,
     hasMoreContacts,
     isLoadingMoreContacts,
+    resetInbox,
     fetchContacts,
     loadMoreContacts,
     // Other

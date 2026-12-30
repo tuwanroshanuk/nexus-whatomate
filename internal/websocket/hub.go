@@ -222,3 +222,15 @@ func (h *Hub) FilterOnlineUsers(orgID uuid.UUID, userIDs []uuid.UUID) []uuid.UUI
 
 func (h *Hub) Register(client *Client)   { h.register <- client }
 func (h *Hub) Unregister(client *Client) { h.unregister <- client }
+
+// Mirror once, even when the assignee is offline or several tabs are open.
+func (h *Hub) BroadcastConversation(org uuid.UUID, audience []uuid.UUID, msg WSMessage) {
+	mirrorMobilePush(BroadcastMessage{OrgID: org, Message: msg}, h.log)
+	for _, user := range audience {
+		select {
+		case h.broadcast <- BroadcastMessage{OrgID: org, UserID: user, Message: msg}:
+		default:
+			h.log.Warn("Conversation delivery buffer full")
+		}
+	}
+}
