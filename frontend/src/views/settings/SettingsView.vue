@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageHeader, AuditLogPanel } from '@/components/shared'
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue'
+import OrganizationLifecycle from '@/components/settings/OrganizationLifecycle.vue'
 import TTSSettingsPanel from '@/components/settings/TTSSettingsPanel.vue' 
 import { toast } from 'vue-sonner'
 import { Settings, Bell, Loader2, Globe, Phone, Upload, Play, Pause, Music, Volume2, Square } from 'lucide-vue-next'
@@ -416,11 +417,11 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
 
 <template>
   <div class="flex flex-col h-full bg-background">
-    <PageHeader :title="$t('settings.title')" :description="$t('settings.subtitle')" :icon="Settings" icon-gradient="bg-gradient-to-br from-gray-500 to-gray-600 shadow-gray-500/20" />
+    <PageHeader :title="'Workspace settings'" :description="$t('settings.subtitle')" :icon="Settings" icon-gradient="bg-gradient-to-br from-gray-500 to-gray-600 shadow-gray-500/20" />
     <ScrollArea class="flex-1">
-      <div class="workspace-page-body space-y-4 max-w-4xl mx-auto">
+      <div class="workspace-page-body workspace-preferences">
         <Tabs default-value="general" class="w-full">
-          <TabsList class="grid w-full grid-cols-2 gap-1 border border-border bg-muted mb-6 sm:grid-cols-4">
+          <TabsList class="preference-tabs">
             <TabsTrigger value="general" class="text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               <Settings class="h-4 w-4 mr-2" />
               {{ $t('settings.general') }}
@@ -440,7 +441,7 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
           </TabsList>
 
           <!-- General Settings Tab -->
-          <TabsContent value="general">
+          <TabsContent value="general" class="general-grid">
             <div class="border border-border bg-card">
               <div class="p-6 pb-3">
                 <h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">{{ $t('settings.generalSettings') }}</h3>
@@ -459,7 +460,7 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
                   <div class="space-y-2">
                     <Label for="timezone" class="text-foreground">{{ $t('settings.defaultTimezone') }}</Label>
                     <Select v-model="generalSettings.default_timezone">
-                      <SelectTrigger class="bg-muted border-border text-foreground">
+                      <SelectTrigger id="timezone" class="bg-card border-border text-foreground">
                         <SelectValue :placeholder="$t('settings.selectTimezone')" />
                       </SelectTrigger>
                       <SelectContent class="bg-popover border-border">
@@ -467,6 +468,10 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
                         <SelectItem value="America/New_York" class="text-foreground focus:bg-accent focus:text-accent-foreground">Eastern Time</SelectItem>
                         <SelectItem value="America/Los_Angeles" class="text-foreground focus:bg-accent focus:text-accent-foreground">Pacific Time</SelectItem>
                         <SelectItem value="Europe/London" class="text-foreground focus:bg-accent focus:text-accent-foreground">London</SelectItem>
+                        <SelectItem value="Asia/Colombo">Sri Lanka (Colombo)</SelectItem>
+                        <SelectItem value="Asia/Kolkata">India (Kolkata)</SelectItem>
+                        <SelectItem value="Asia/Dubai">Dubai</SelectItem>
+                        <SelectItem value="Asia/Singapore">Singapore</SelectItem>
                         <SelectItem value="Asia/Tokyo" class="text-foreground focus:bg-accent focus:text-accent-foreground">Tokyo</SelectItem>
                       </SelectContent>
                     </Select>
@@ -474,7 +479,7 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
                   <div class="space-y-2">
                     <Label for="date_format" class="text-foreground">{{ $t('settings.dateFormat') }}</Label>
                     <Select v-model="generalSettings.date_format">
-                      <SelectTrigger class="bg-muted border-border text-foreground">
+                      <SelectTrigger id="date_format" class="bg-card border-border text-foreground">
                         <SelectValue :placeholder="$t('settings.selectFormat')" />
                       </SelectTrigger>
                       <SelectContent class="bg-popover border-border">
@@ -505,7 +510,7 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
                   />
                 </div>
                 <div class="flex justify-end">
-                  <Button variant="outline" size="sm" class="border-input bg-card text-foreground hover:bg-accent light:hover:bg-gray-50" @click="saveGeneralSettings" :disabled="isSubmitting">
+                  <Button size="sm" @click="saveGeneralSettings" :disabled="isSubmitting">
                     <Loader2 v-if="isSubmitting" class="mr-2 h-4 w-4 animate-spin" />
                     {{ $t('settings.save') }}
                   </Button>
@@ -514,13 +519,13 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
             </div>
 
             <!-- Meta App Credentials Card (Gated on canWriteAccounts) -->
-            <div v-if="canWriteAccounts" class="mt-6 border border-border bg-card">
+            <div v-if="canWriteAccounts" class="border border-border bg-card">
               <div class="p-6 pb-3">
                 <h3 class="text-[26px] font-[family-name:var(--display)] leading-tight tracking-tight text-foreground">{{ $t('settings.metaAppCredentials') }}</h3>
                 <p class="text-sm text-muted-foreground">{{ $t('settings.metaAppCredentialsDesc') }}</p>
               </div>
               <div class="p-6 pt-3 space-y-4">
-                <div class="grid sm:grid-cols-2 gap-4">
+                <div class="grid gap-4">
                   <div class="space-y-2">
                     <Label for="meta_app_id" class="text-foreground">{{ $t('settings.metaAppId') }}</Label>
                     <Input
@@ -548,14 +553,15 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
                   />
                 </div>
                 <div class="flex justify-end">
-                  <Button variant="outline" size="sm" class="border-input bg-card text-foreground hover:bg-accent light:hover:bg-gray-50" @click="saveGeneralSettings" :disabled="isSubmitting">
+                  <Button size="sm" @click="saveGeneralSettings" :disabled="isSubmitting">
                     <Loader2 v-if="isSubmitting" class="mr-2 h-4 w-4 animate-spin" />
                     {{ $t('settings.save') }}
                   </Button>
                 </div>
               </div>
             </div>
-            <div v-if="orgID" class="mt-4">
+            <OrganizationLifecycle :key="generalLogKey" v-if="orgID && authStore.hasPermission('organizations', 'delete')" class="full-line" :org-id="orgID" />
+            <div v-if="orgID" class="full-line">
               <AuditLogPanel :key="generalLogKey" resource-type="settings.general" :resource-id="orgID" />
             </div>
           </TabsContent>
@@ -601,7 +607,7 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
                   />
                 </div>
                 <div class="flex justify-end pt-4">
-                  <Button variant="outline" size="sm" class="border-input bg-card text-foreground hover:bg-accent light:hover:bg-gray-50" @click="saveNotificationSettings" :disabled="isSubmitting">
+                  <Button size="sm" @click="saveNotificationSettings" :disabled="isSubmitting">
                     <Loader2 v-if="isSubmitting" class="mr-2 h-4 w-4 animate-spin" />
                     {{ $t('settings.save') }}
                   </Button>
@@ -805,7 +811,7 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
                   </div>
                 </div>
                 <div class="flex justify-end pt-4">
-                  <Button variant="outline" size="sm" class="border-input bg-card text-foreground hover:bg-accent light:hover:bg-gray-50" @click="saveCallingSettings" :disabled="isSubmitting">
+                  <Button size="sm" @click="saveCallingSettings" :disabled="isSubmitting">
                     <Loader2 v-if="isSubmitting" class="mr-2 h-4 w-4 animate-spin" />
                     {{ $t('settings.save') }}
                   </Button>
@@ -825,3 +831,24 @@ function togglePlayAudio(type: 'hold_music' | 'ringback') {
     </ScrollArea>
   </div>
 </template>
+
+<style scoped>
+.workspace-preferences { max-width:1300px; margin:0; }
+.preference-tabs { display:flex; flex-wrap:wrap; gap:4px; height:auto; justify-content:start; background:transparent; border-radius:0; padding:0; border-bottom:1px solid hsl(var(--border)); margin-bottom:16px; }
+.preference-tabs [role=tab] { flex:0 1 auto; font-size:14px; padding:10px 14px; border:0; border-radius:0; border-bottom:2px solid transparent; }
+.preference-tabs [role=tab][data-state=active] { color:hsl(var(--link)); border-color:currentColor; background:transparent; box-shadow:none; }
+.general-grid[data-state=active] { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
+.general-grid > * { min-width:0; }
+.general-grid > div.bg-card { display:flex; flex-direction:column; }
+.general-grid > div.bg-card > div:last-child { display:flex; flex-direction:column; flex:1; }
+.general-grid > div.bg-card > div:last-child > div:last-child { margin-top:auto; padding-top:18px; }
+.full-line {grid-column:1/-1}
+@media(min-width:1230px) {
+ .general-grid[data-state=active]:has(> div.bg-card:nth-child(2)) { grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); }
+}
+@media(max-width:620px) {
+ .preference-tabs [role=tab] { padding:10px 6px; font-size:13px; }
+ .preference-tabs [role=tab] svg { display:none; }
+ .general-grid .p-6 { padding:16px; }
+}
+</style>

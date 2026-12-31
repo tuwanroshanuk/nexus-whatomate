@@ -268,7 +268,7 @@ onMounted(async () => {
               </SelectContent>
             </Select>
           </div>
-          <ConversationAccess v-model="form.conversation_scope" :disabled="!canWrite" :super-admin="form.is_super_admin" />
+          <ConversationAccess v-model="form.conversation_scope" :admin="rolesStore.roles.some(r => r.id === form.role_id && r.is_system && r.name === 'admin')" :disabled="!canWrite" :super-admin="form.is_super_admin" />
           <div class="flex items-center justify-between">
             <Label class="text-xs font-normal cursor-pointer">{{ $t('users.accountActive') }}</Label>
             <Switch

@@ -71,6 +71,7 @@ export const useAuthStore = defineStore('auth', () => {
     void import('@/services/websocket').then(m => m.wsService.disconnect())
 
     // Clean up localStorage (including legacy token keys)
+    localStorage.removeItem('selected_organization_id')
     localStorage.removeItem('user')
     localStorage.removeItem('auth_token')
     localStorage.removeItem('refresh_token')
@@ -126,7 +127,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function login(email: string, password: string): Promise<void> {
     const response = await api.post('/auth/login', { email, password })
-    // Server sets cookies; response body has { user, expires_in }
+    // A new session starts in the workspace selected by the server.
+    localStorage.removeItem('selected_organization_id')
     setAuth({ user: response.data.data.user })
   }
 

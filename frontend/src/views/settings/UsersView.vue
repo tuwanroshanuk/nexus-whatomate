@@ -342,7 +342,7 @@ async function copyInviteLink() {
             </SelectContent>
           </Select>
         </div>
-        <ConversationAccess v-model="formData.conversation_scope" :super-admin="formData.is_super_admin" />
+        <ConversationAccess v-model="formData.conversation_scope" :admin="rolesStore.roles.some(r => r.id === formData.role_id && r.is_system && r.name === 'admin')" :super-admin="formData.is_super_admin" />
         <div v-if="isSuperAdmin" class="flex items-center justify-between border-t pt-4"><div><Label for="is_super_admin" class="font-normal cursor-pointer">{{ $t('users.superAdminLabel') }}</Label><p class="text-xs text-muted-foreground">{{ $t('users.superAdminDesc') }}</p></div><Switch id="is_super_admin" :checked="formData.is_super_admin" @update:checked="formData.is_super_admin = $event" /></div>
       </div>
     </CrudFormDialog>
@@ -374,7 +374,7 @@ async function copyInviteLink() {
               </SelectContent>
             </Select>
           </div>
-          <ConversationAccess v-model="existingScope" />
+          <ConversationAccess v-model="existingScope" :admin="rolesStore.roles.some(r => r.id === addExistingRoleId && r.is_system && r.name === 'admin')" />
         </div>
         <DialogFooter>
           <Button variant="outline" @click="isAddExistingOpen = false">{{ $t('common.cancel') }}</Button>

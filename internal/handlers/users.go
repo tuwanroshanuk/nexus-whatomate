@@ -667,8 +667,11 @@ func (a *App) GetCurrentUser(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "User not found", nil, "")
 	}
 
-	// Use org from JWT context (may differ from DB after org switch)
-	orgID, _ := r.RequestCtx.UserValue("organization_id").(uuid.UUID)
+	// Use the same selected organization as the inbox, including a validated override.
+	orgID, err := a.getOrgID(r)
+	if err != nil {
+		return r.SendErrorEnvelope(403, "Organization unavailable", nil, "")
+	}
 	if orgID != uuid.Nil {
 		user.OrganizationID = orgID
 
@@ -910,6 +913,9 @@ func (a *App) ListMyOrganizations(r *fastglue.Request) error {
 
 	response := make([]MyOrganizationResponse, 0, len(userOrgs))
 	for _, uo := range userOrgs {
+		if uo.Organization == nil {
+			continue
+		}
 		item := MyOrganizationResponse{
 			OrganizationID: uo.OrganizationID,
 			IsDefault:      uo.IsDefault,

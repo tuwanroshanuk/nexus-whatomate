@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Menu,
@@ -75,7 +76,7 @@ function filterItems(items: NavSection['items']) {
         ? route.name === 'dashboard'
         : originalPath === '/chat'
           ? route.name === 'chat' || route.name === 'chat-conversation'
-          : route.path.startsWith(originalPath)
+          : route.path.startsWith(originalPath) && !(originalPath === '/settings' && route.path.startsWith('/settings/contacts'))
 
       return {
         ...item,
@@ -95,6 +96,17 @@ const navSections = computed(() => {
       items: filterItems(section.items)
     }))
     .filter(section => section.items.length > 0)
+})
+
+const folded = useStorage<string[]>('one-folded-sections', [])
+function toggleSection(label: string) {
+  folded.value = folded.value.includes(label)
+    ? folded.value.filter(key => key !== label)
+    : [...folded.value, label]
+}
+watch(() => route.path, () => {
+  const current = navSections.value.find(group => group.items.some(item => item.active))
+  if (current && folded.value.includes(current.label)) toggleSection(current.label)
 })
 
 const handleLogout = async () => {
@@ -143,8 +155,10 @@ const handleLogout = async () => {
       <ScrollArea orientation="vertical" class="min-h-0 flex-1">
         <nav class="workspace-navigation" :aria-label="$t('workspace.navigation')">
           <section v-for="section in navSections.filter(group => !group.pinBottom)" :key="section.label" class="workspace-nav-group">
-            <h2 v-if="section.label && !isCollapsed" class="workspace-nav-label">{{ $t(section.label) }}</h2>
-            <div v-for="item in section.items" :key="item.path">
+            <button v-if="section.label && !isCollapsed" class="workspace-nav-label" :aria-expanded="!folded.includes(section.label)" @click="toggleSection(section.label)">
+              {{ $t(section.label) }}<ChevronDown class="size-3.5" :class="folded.includes(section.label) && '-rotate-90'" />
+            </button>
+            <div v-for="item in section.items" v-show="isCollapsed || !folded.includes(section.label)" :key="item.path">
               <RouterLink
                 :to="item.path"
                 class="workspace-nav-link"
@@ -174,12 +188,12 @@ const handleLogout = async () => {
         </nav>
       </ScrollArea>
       <nav class="workspace-account" :aria-label="$t('userMenu.myAccount')">
-        <button v-if="desktop" type="button" class="workspace-nav-link w-full" :aria-expanded="!isCollapsed" :aria-label="isCollapsed ? $t('nav.expandSidebar') : $t('nav.collapseSidebar')" @click="sidebarCollapsed = !sidebarCollapsed">
+        <button v-if="desktop" type="button" class="workspace-nav-link fold-sidebar w-full" :aria-expanded="!isCollapsed" :aria-label="isCollapsed ? $t('nav.expandSidebar') : $t('nav.collapseSidebar')" @click="sidebarCollapsed = !sidebarCollapsed">
           <component :is="isCollapsed ? ChevronRight : ChevronLeft" class="size-[18px]" />
           <span v-if="!isCollapsed">{{ isCollapsed ? $t('workspace.expand') : $t('workspace.collapse') }}</span>
         </button>
         <template v-for="section in navSections.filter(group => group.pinBottom)" :key="section.label">
-          <RouterLink v-for="item in section.items" :key="item.path" :to="item.path" class="workspace-nav-link" :data-active="item.active" :aria-label="$t(item.name)">
+          <RouterLink v-for="item in section.items" :key="item.path" :to="item.path" @click="isMobileMenuOpen = false" class="workspace-nav-link" :data-active="item.active" :aria-label="$t(item.name)">
             <component :is="item.icon" class="size-[18px]" />
             <span v-if="!isCollapsed">{{ $t(item.name) }}</span>
           </RouterLink>
@@ -188,8 +202,8 @@ const handleLogout = async () => {
       <UserMenu :collapsed="isCollapsed" @logout="handleLogout" />
     </aside>
 
-    <main id="main-content" :class="{ 'is-thread': isThread }" class="workspace-main flex flex-col min-w-0 flex-1 overflow-hidden bg-background" :inert="isMobileMenuOpen">
-      <RouterLink v-if="route.path.startsWith('/settings/')" to="/settings" class="flex shrink-0 items-center gap-2 border-b bg-background px-5 py-2.5 text-sm font-medium text-primary hover:underline">
+    <main id="main-content" :class="{ 'is-thread': isThread, 'settings-area': route.path.startsWith('/settings') }" class="workspace-main flex flex-col min-w-0 flex-1 overflow-hidden bg-background" :inert="isMobileMenuOpen">
+      <RouterLink v-if="route.path.startsWith('/settings/')" to="/settings" class="settings-return">
         <ChevronLeft class="size-4" /> All settings
       </RouterLink>
       <RouterView v-slot="{ Component, route: viewRoute }">

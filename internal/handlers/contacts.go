@@ -24,26 +24,27 @@ import (
 
 // ContactResponse represents a contact with additional fields for the frontend
 type ContactResponse struct {
-	Blocked            bool       `json:"blocked"`
-	Resolved           bool       `json:"resolved"`
-	ID                 uuid.UUID  `json:"id"`
-	PhoneNumber        string     `json:"phone_number"`
-	Name               string     `json:"name"`
-	ProfileName        string     `json:"profile_name"`
-	AvatarURL          string     `json:"avatar_url"`
-	Status             string     `json:"status"`
-	Tags               []string   `json:"tags"`
-	Metadata           any        `json:"metadata"`
-	LastMessageAt      *time.Time `json:"last_message_at"`
-	LastMessagePreview string     `json:"last_message_preview"`
-	UnreadCount        int        `json:"unread_count"`
-	AssignedUserID     *uuid.UUID `json:"assigned_user_id,omitempty"`
-	WhatsAppAccount    string     `json:"whatsapp_account,omitempty"`
-	LastInboundAt      *time.Time `json:"last_inbound_at,omitempty"`
-	ServiceWindowOpen  bool       `json:"service_window_open"`
-	MarketingOptOut    bool       `json:"marketing_opt_out"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	Assignee           *conversationAssignee `json:"assignee"`
+	Blocked            bool                  `json:"blocked"`
+	Resolved           bool                  `json:"resolved"`
+	ID                 uuid.UUID             `json:"id"`
+	PhoneNumber        string                `json:"phone_number"`
+	Name               string                `json:"name"`
+	ProfileName        string                `json:"profile_name"`
+	AvatarURL          string                `json:"avatar_url"`
+	Status             string                `json:"status"`
+	Tags               []string              `json:"tags"`
+	Metadata           any                   `json:"metadata"`
+	LastMessageAt      *time.Time            `json:"last_message_at"`
+	LastMessagePreview string                `json:"last_message_preview"`
+	UnreadCount        int                   `json:"unread_count"`
+	AssignedUserID     *uuid.UUID            `json:"assigned_user_id,omitempty"`
+	WhatsAppAccount    string                `json:"whatsapp_account,omitempty"`
+	LastInboundAt      *time.Time            `json:"last_inbound_at,omitempty"`
+	ServiceWindowOpen  bool                  `json:"service_window_open"`
+	MarketingOptOut    bool                  `json:"marketing_opt_out"`
+	CreatedAt          time.Time             `json:"created_at"`
+	UpdatedAt          time.Time             `json:"updated_at"`
 }
 
 // MessageResponse represents a message for the frontend
@@ -105,10 +106,24 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 
 	view := string(r.RequestCtx.QueryArgs().Peek("view"))
 	// Directory and export callers omit view and include all contacts.
-	if view == "all" || view == "mine" || view == "unassigned" {
-		query = query.Where("(last_message_at IS NOT NULL OR EXISTS (SELECT 1 FROM messages m WHERE m.contact_id=contacts.id AND m.deleted_at IS NULL)) AND (resolved_through IS NULL OR last_message_at > resolved_through)")
+	if view != "" && view != "blocked" {
+		query = query.Where("last_message_at IS NOT NULL OR EXISTS (SELECT 1 FROM messages m WHERE m.contact_id=contacts.id AND m.organization_id=contacts.organization_id AND m.deleted_at IS NULL)")
+	}
+	if view == "mine" || view == "unassigned" || view == "open" {
+		query = query.Where("blocked IS NOT TRUE").Where("resolved_through IS NULL OR last_message_at > resolved_through")
+	}
+	if raw := string(r.RequestCtx.QueryArgs().Peek("assignee")); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return r.SendErrorEnvelope(400, "Invalid assignee", nil, "")
+		}
+		query = query.Where(ownerSQL+" = ?", id)
 	}
 	switch view {
+	case "blocked":
+		query = query.Where("blocked = TRUE")
+	case "unread":
+		query = query.Where("EXISTS (SELECT 1 FROM messages m WHERE m.contact_id=contacts.id AND m.organization_id=contacts.organization_id AND m.direction='incoming' AND m.status <> 'read' AND m.deleted_at IS NULL)")
 	case "resolved":
 		query = query.Where("last_message_at <= resolved_through")
 	case "mine":
@@ -228,6 +243,9 @@ func (a *App) ListContacts(r *fastglue.Request) error {
 		}
 	}
 
+	if err := a.attachAssignees(orgID, response); err != nil {
+		return r.SendErrorEnvelope(500, "Could not load assignees", nil, "")
+	}
 	return r.SendEnvelope(listEnvelope("contacts", response, total, pg))
 }
 
@@ -252,9 +270,11 @@ func (a *App) GetContact(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Contact not found", nil, "")
 	}
 
-	response := a.buildContactResponse(&contact, orgID)
-
-	return r.SendEnvelope(response)
+	response := []ContactResponse{a.buildContactResponse(&contact, orgID)}
+	if err := a.attachAssignees(orgID, response); err != nil {
+		return r.SendErrorEnvelope(500, "Could not load assignee", nil, "")
+	}
+	return r.SendEnvelope(response[0])
 }
 
 // GetMessages returns messages for a contact
@@ -1459,10 +1479,6 @@ func (a *App) CreateContact(r *fastglue.Request) error {
 		ProfileName:     req.ProfileName,
 		WhatsAppAccount: req.WhatsAppAccount,
 	}
-	if a.conversationScope(userID, orgID) == scopeAssigned {
-		contact.AssignedUserID = &userID
-	}
-
 	if req.Tags != nil {
 		tagsArray := make(models.JSONBArray, len(req.Tags))
 		for i, tag := range req.Tags {
@@ -1680,4 +1696,42 @@ func (a *App) buildContactResponse(contact *models.Contact, orgID uuid.UUID) Con
 		CreatedAt:          contact.CreatedAt,
 		UpdatedAt:          contact.UpdatedAt,
 	}
+}
+
+// Project only the agent's display identity, never their user record.
+// Use the same active handoff precedence as access checks and filters.
+type conversationAssignee struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (a *App) attachAssignees(org uuid.UUID, contacts []ContactResponse) error {
+	if len(contacts) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(contacts))
+	for i := range contacts {
+		ids[i] = contacts[i].ID
+	}
+	var owners []struct {
+		ContactID uuid.UUID
+		ID        uuid.UUID
+		Name      string
+	}
+	err := a.DB.Model(&models.Contact{}).
+		Select("contacts.id AS contact_id, users.id, users.full_name AS name").
+		Joins("JOIN users ON users.id="+ownerSQL+" AND users.deleted_at IS NULL AND users.is_active").
+		Joins("JOIN user_organizations m ON m.user_id=users.id AND m.organization_id=contacts.organization_id AND m.deleted_at IS NULL").
+		Where("contacts.id IN ? AND contacts.organization_id=?", ids, org).Scan(&owners).Error
+	if err != nil {
+		return err
+	}
+	byID := make(map[uuid.UUID]*conversationAssignee, len(owners))
+	for _, owner := range owners {
+		byID[owner.ContactID] = &conversationAssignee{ID: owner.ID, Name: owner.Name}
+	}
+	for i := range contacts {
+		contacts[i].Assignee = byID[contacts[i].ID]
+	}
+	return nil
 }

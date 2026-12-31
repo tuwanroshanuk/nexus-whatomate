@@ -439,7 +439,15 @@ class WebSocketService {
     if (!current) return
     try {
       const result = await contactsService.get(current.id)
-      if (!current.last_message_at || result.data.data.last_message_at) return
+      if (!current.last_message_at || result.data.data.last_message_at) {
+        // The open thread might be outside the current filter or page.
+        if (store.currentContact?.id === current.id) {
+          store.currentContact.assignee = result.data.data.assignee
+          store.currentContact.assigned_user_id = result.data.data.assigned_user_id
+          store.currentContact.blocked = result.data.data.blocked
+        }
+        return
+      }
     } catch (e: any) {
       if (![403, 404].includes(e.response?.status)) return
     }

@@ -1,12 +1,15 @@
 <script setup lang="ts">
 const value = defineModel<string>({ required: true })
-defineProps<{ disabled?: boolean; superAdmin?: boolean }>()
+defineProps<{ admin?: boolean; disabled?: boolean; superAdmin?: boolean }>()
 </script>
 
 <template>
   <label class="block space-y-2">
     <span class="text-sm font-medium">Conversation access</span>
-    <select
+    <span v-if="admin || superAdmin" class="block rounded border bg-muted p-3 text-sm">
+      Administrators can see all conversations in this workspace.
+    </span>
+    <select v-else
       v-model="value"
       :disabled="disabled || superAdmin"
       class="block w-full rounded-md border border-input bg-background p-2 text-sm"
@@ -16,9 +19,8 @@ defineProps<{ disabled?: boolean; superAdmin?: boolean }>()
       <option value="all">All conversations in this workspace</option>
       <option value="role">Role default</option>
     </select>
-    <span class="block text-xs text-muted-foreground">
-      <template v-if="superAdmin">Super admins have access to all conversations.</template>
-      <template v-else-if="value === 'role'"
+    <span v-if="!admin && !superAdmin" class="block text-xs text-muted-foreground">
+      <template v-if="value === 'role'"
         >Roles with chat assignment permission see all conversations. Other roles see their own.</template
       >
       <template v-else-if="value === 'assigned'"

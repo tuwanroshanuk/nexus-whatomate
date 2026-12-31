@@ -12,6 +12,7 @@ import (
 	"github.com/shridarpatil/whatomate/internal/assignment"
 	"github.com/shridarpatil/whatomate/internal/calling"
 	"github.com/shridarpatil/whatomate/internal/config"
+	"github.com/shridarpatil/whatomate/internal/models"
 	"github.com/shridarpatil/whatomate/internal/queue"
 	"github.com/shridarpatil/whatomate/internal/storage"
 	"github.com/shridarpatil/whatomate/internal/tts"
@@ -80,26 +81,24 @@ func (a *App) getOrgID(r *fastglue.Request) (uuid.UUID, error) {
 	userID, _ := r.RequestCtx.UserValue("user_id").(uuid.UUID)
 	overrideOrgID := string(r.RequestCtx.Request.Header.Peek("X-Organization-ID"))
 	if overrideOrgID != "" {
-		parsedOrgID, err := uuid.Parse(overrideOrgID)
-		if err == nil && parsedOrgID != defaultOrgID {
-			if a.IsSuperAdmin(userID) {
-				// Super admins can access any org
-				var count int64
-				if err := a.DB.Table("organizations").Where("id = ?", parsedOrgID).Count(&count).Error; err == nil && count > 0 {
-					return parsedOrgID, nil
-				}
-			} else {
-				// Non-super-admins can switch if they have membership
-				var count int64
-				if err := a.DB.Table("user_organizations").
-					Where("user_id = ? AND organization_id = ? AND deleted_at IS NULL", userID, parsedOrgID).
-					Count(&count).Error; err == nil && count > 0 {
-					return parsedOrgID, nil
-				}
+		target, err := uuid.Parse(overrideOrgID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if target != defaultOrgID && !a.IsSuperAdmin(userID) {
+			var member models.UserOrganization
+			if err := a.DB.Select("id").Where("user_id=? AND organization_id=?", userID, target).First(&member).Error; err != nil {
+				return uuid.Nil, errors.New("organization membership required")
 			}
 		}
+		defaultOrgID = target
 	}
-
+	// Reject stale overrides and tokens after deletion, without silently
+	// redirecting a write into the user's home workspace.
+	var org models.Organization
+	if err := a.DB.Select("id").First(&org, "id=?", defaultOrgID).Error; err != nil {
+		return uuid.Nil, err
+	}
 	return defaultOrgID, nil
 }
 

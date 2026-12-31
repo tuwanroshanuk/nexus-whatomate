@@ -21,13 +21,13 @@ func validScope(scope string) bool {
 }
 
 type conversationMember struct {
-	UserID                  uuid.UUID
-	ConversationScope       string
-	IsSuperAdmin, CanAssign bool
+	UserID                           uuid.UUID
+	ConversationScope                string
+	IsSuperAdmin, IsAdmin, CanAssign bool
 }
 
 func (m conversationMember) effectiveScope() string {
-	if m.IsSuperAdmin || m.ConversationScope == scopeRole && m.CanAssign {
+	if m.IsSuperAdmin || m.IsAdmin || m.ConversationScope == scopeRole && m.CanAssign {
 		return scopeAll
 	}
 	switch m.ConversationScope {
@@ -37,22 +37,24 @@ func (m conversationMember) effectiveScope() string {
 	return scopeAssigned
 }
 
-// Resolve against the current membership, never the user's home workspace or
-// editable profile settings. A missing membership fails closed.
+// Resolve access in the selected workspace. Only active super admins may
+// open an existing organization without an explicit membership.
 func (a *App) conversationMembers(orgID uuid.UUID) *gorm.DB {
-	return a.DB.Model(&models.UserOrganization{}).
-		Select(`user_organizations.user_id, user_organizations.conversation_scope, users.is_super_admin,
-  EXISTS (SELECT 1 FROM role_permissions rp JOIN permissions p ON rp.permission_id=p.id
-    JOIN custom_roles cr ON cr.id=rp.custom_role_id AND cr.deleted_at IS NULL
-    WHERE cr.organization_id=user_organizations.organization_id AND cr.id=user_organizations.role_id
-      AND p.resource='chat.assign' AND p.action='write' AND p.deleted_at IS NULL) AS can_assign`).
-		Joins("JOIN users ON users.id=user_organizations.user_id AND users.is_active AND users.deleted_at IS NULL").
-		Where("user_organizations.organization_id=?", orgID)
+	return a.DB.Model(&models.User{}).
+		Select(`users.id AS user_id, m.conversation_scope, users.is_super_admin,
+			(r.is_system AND r.name='admin') AS is_admin,
+			EXISTS (SELECT 1 FROM role_permissions rp JOIN permissions p ON rp.permission_id=p.id
+				WHERE rp.custom_role_id=r.id AND p.resource='chat.assign'
+				AND p.action='write' AND p.deleted_at IS NULL) AS can_assign`).
+		Joins("JOIN organizations o ON o.id=? AND o.deleted_at IS NULL", orgID).
+		Joins("LEFT JOIN user_organizations m ON m.user_id=users.id AND m.organization_id=o.id AND m.deleted_at IS NULL").
+		Joins("LEFT JOIN custom_roles r ON r.id=m.role_id AND r.organization_id=o.id AND r.deleted_at IS NULL").
+		Where("users.is_active AND (users.is_super_admin OR m.id IS NOT NULL)")
 }
 
 func (a *App) conversationScope(userID, orgID uuid.UUID) string {
 	var m conversationMember
-	if a.conversationMembers(orgID).Where("user_organizations.user_id=?", userID).Take(&m).Error != nil {
+	if a.conversationMembers(orgID).Where("users.id=?", userID).Take(&m).Error != nil {
 		return ""
 	}
 	return m.effectiveScope()
@@ -114,7 +116,7 @@ func (a *App) broadcastConversation(orgID, contactID uuid.UUID, msg websocket.WS
 		return
 	}
 	var members []conversationMember
-	if a.conversationMembers(orgID).Where("user_organizations.user_id IN ?", ids).Find(&members).Error != nil {
+	if a.conversationMembers(orgID).Where("users.id IN ?", ids).Find(&members).Error != nil {
 		return
 	}
 	audience := make([]uuid.UUID, 0, len(members))

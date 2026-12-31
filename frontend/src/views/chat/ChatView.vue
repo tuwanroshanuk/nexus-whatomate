@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssigneeBadge from '@/components/chat/AssigneeBadge.vue'
 import { confirmRemoval } from '@/composables/useConfirmation'
 import { ref, watch, onMounted, onUnmounted, nextTick, computed, defineAsyncComponent } from 'vue'
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from '@/components/ui/context-menu'
@@ -124,20 +125,26 @@ const usersStore = useUsersStore()
 const transfersStore = useTransfersStore()
 const tagsStore = useTagsStore()
 const notesStore = useNotesStore()
-const allViews = ['all', 'mine', 'unassigned'] as const
-const selectedInboxView = computed(() => {
-  const view = route.query.view
-  if (authStore.user?.conversation_scope === 'assigned' && view !== 'resolved') return 'mine'
-  return view === 'mine' || view === 'unassigned' || view === 'resolved' ? view : 'all'
+const allViews = ['all', 'mine', 'unassigned', 'open', 'unread', 'resolved', 'blocked'] as const
+type InboxView = typeof allViews[number]
+const inboxViews = computed(() => authStore.user?.conversation_scope === 'assigned'
+  ? allViews.filter(v => v !== 'unassigned' && v !== 'mine')
+  : allViews)
+const selectedInboxView = computed<InboxView>(() => {
+  const view = route.query.view as InboxView
+  return inboxViews.value.includes(view) ? view : 'all'
 })
-
-const inboxViews = computed(() => authStore.user?.conversation_scope === 'assigned' ? ['mine'] as const : allViews)
-
-function setInboxView(view: typeof allViews[number] | 'resolved') {
+function setInboxView(view: InboxView) {
+  if (view === 'mine' || view === 'unassigned') contactsStore.assignee = ''
   router.replace({ query: { ...route.query, view: view === 'all' ? undefined : view } })
 }
-
-watch(selectedInboxView, view => {
+function resetInboxFilters() {
+  contactsStore.searchQuery = ''
+  contactsStore.selectedTags = []
+  contactsStore.assignee = ''
+  setInboxView('all')
+}
+watch([selectedInboxView, () => contactsStore.assignee], ([view]) => {
   contactsStore.contactListView = view
   void contactsStore.fetchContacts()
 })
@@ -159,6 +166,7 @@ async function changeResolution() {
     await contactsService.setResolution(contact.id, !contact.resolved, contact.last_message_at)
     await contactsStore.fetchContacts()
     if (contactsStore.currentContact?.id !== contact.id) return
+    if (contactsStore.contacts.some(c => c.id === contact.id)) return
     const next = contactsStore.sortedContacts[0]
     await router.replace(next
       ? { name: 'chat-conversation', params: { contactId: next.id }, query: route.query }
@@ -292,6 +300,7 @@ async function toggleBlocked() {
   try {
     await contactsService.block(contact.id, blocked)
     contact.blocked = blocked
+    await contactsStore.fetchContacts()
     toast.success(blocked ? 'Contact blocked' : 'Contact unblocked')
   } catch (err) {
     toast.error('Could not change the block. Please try again.')
@@ -1293,13 +1302,11 @@ async function assignContactToUser(userId: string | null) {
   if (!contactsStore.currentContact) return
 
   try {
-    await contactsService.assign(contactsStore.currentContact.id, userId)
+    const id = contactsStore.currentContact.id
+    await contactsService.assign(id, userId)
     toast.success(userId ? t('chat.contactAssigned') : t('chat.contactUnassigned'))
-    // Update current contact with new assignment
-    contactsStore.currentContact = {
-      ...contactsStore.currentContact,
-      assigned_user_id: userId || undefined
-    }
+    isAssignDialogOpen.value = false
+    if (contactsStore.currentContact?.id === id) await contactsStore.fetchContact(id)
     // Refresh contacts list
     await contactsStore.fetchContacts()
   } catch (error: any) {
@@ -1841,7 +1848,13 @@ async function sendMediaMessage() {
                     Clear
                   </Button>
                 </div>
-                <button type="button" class="w-full rounded-lg px-2 py-2 text-start hover:bg-accent" @click="setInboxView('resolved'); isTagFilterOpen = false">{{ $t('workspace.inbox.resolved') }}</button>
+                <label v-if="authStore.user?.conversation_scope === 'all' && assignableUsers.length" class="block pb-2 text-sm">
+                  Assigned agent
+                  <select v-model="contactsStore.assignee" class="mt-1 block w-full rounded-md border bg-card p-2" @change="setInboxView('all')">
+                    <option value="">Any agent</option>
+                    <option v-for="agent in assignableUsers" :key="agent.id" :value="agent.id">{{agent.full_name}}</option>
+                  </select>
+                </label>
                 <Separator />
                 <div v-if="tagsStore.tags.length === 0" class="py-2 text-center text-sm text-muted-foreground">
                   {{ $t('chat.noTagsAvailable') }}
@@ -1870,7 +1883,7 @@ async function sendMediaMessage() {
         <Input v-model="contactsStore.searchQuery" type="search" :placeholder="$t('workspace.inbox.search')" :aria-label="$t('workspace.inbox.search')" class="inbox-search" />
         <div class="inbox-filters" role="group" :aria-label="$t('workspace.inbox.filters')">
           <button
-            v-for="view in (selectedInboxView === 'resolved' ? [...inboxViews, 'resolved' as const] : inboxViews)"
+            v-for="view in inboxViews"
             :key="view"
             type="button"
             :aria-pressed="selectedInboxView === view"
@@ -1878,6 +1891,10 @@ async function sendMediaMessage() {
           >
             {{ $t('workspace.inbox.' + view) }}
           </button>
+        </div>
+        <div class="flex items-center justify-between mt-3 text-xs text-muted-foreground">
+          <span aria-live="polite">{{contactsStore.contactsTotal}} {{contactsStore.contactsTotal === 1 ? 'conversation' : 'conversations'}}</span>
+          <button v-if="contactsStore.assignee" class="truncate max-w-[60%] text-primary" @click="contactsStore.assignee = ''">{{assignableUsers.find(a => a.id === contactsStore.assignee)?.full_name || 'Clear agent'}} ×</button>
         </div>
         <!-- Active tag filters -->
         <div v-if="contactsStore.selectedTags.length > 0" class="flex flex-wrap gap-1 mt-2">
@@ -1931,6 +1948,11 @@ async function sendMediaMessage() {
                   {{ contact.unread_count }}
                 </Badge>
               </div>
+              <div class="mt-1.5 flex items-center gap-2">
+                <AssigneeBadge :owner="contact.assignee" />
+                <span v-if="contact.blocked" class="ml-auto text-xs text-destructive">Blocked</span>
+                <span v-else-if="contact.resolved" class="ml-auto text-xs text-muted-foreground">Resolved</span>
+              </div>
             </div>
           </button>
 
@@ -1941,7 +1963,10 @@ async function sendMediaMessage() {
 
           <div v-if="!contactsStore.isLoading && contactsStore.sortedContacts.length === 0" class="p-3 text-center text-muted-foreground">
             <User class="h-6 w-6 mx-auto mb-1.5 opacity-50" />
-            <p class="text-sm">{{ $t('chat.noContacts') }}</p>
+            <p class="text-sm font-medium">No conversations here</p>
+            <button v-if="contactsStore.searchQuery || contactsStore.assignee || contactsStore.selectedTags.length || selectedInboxView !== 'all'" class="mt-2 text-sm text-primary" @click="resetInboxFilters">Clear filters</button>
+            <p v-else class="mt-1 text-xs">{{authStore.user?.conversation_scope === 'assigned' ? 'Assigned conversations will appear here.' : 'This workspace has no messages yet.'}}</p>
+            <button v-if="canWriteContacts" class="mt-3 text-sm text-primary" @click="openAddContactDialog">Add contact</button>
           </div>
         </div>
       </ScrollArea>
@@ -1955,7 +1980,7 @@ async function sendMediaMessage() {
         class="flex-1 flex items-center justify-center text-muted-foreground"
       >
         <div class="text-center">
-          <div class="h-16 w-16 rounded-2xl bg-gradient-to-br from-pink-500 to-pink-600 flex items-center justify-center mx-auto mb-4 shadow-lg shadow-pink-500/20">
+          <div class="h-12 w-12 rounded-lg bg-primary flex items-center justify-center mx-auto mb-4">
             <Send class="h-8 w-8 text-white" />
           </div>
           <h3 class="font-medium text-lg mb-1 text-foreground">{{ $t('chat.selectConversation') }}</h3>
@@ -1979,9 +2004,9 @@ async function sendMediaMessage() {
                 {{ getInitials(contactsStore.currentContact.name || contactsStore.currentContact.phone_number) }}
               </AvatarFallback>
             </Avatar>
-            <div>
+            <div class="min-w-0">
               <div class="flex items-center gap-1.5">
-                <p class="text-sm font-medium text-foreground">
+                <p class="truncate text-sm font-medium text-foreground">
                   {{ contactsStore.currentContact.name || contactsStore.currentContact.phone_number }}
                 </p>
                 <Badge v-if="activeTransferId" class="text-[10px] h-5 bg-orange-500/20 text-orange-400 light:bg-orange-100 light:text-orange-700">
@@ -1991,9 +2016,10 @@ async function sendMediaMessage() {
                   {{ $t('chat.marketingOptOut', 'Marketing Opt-out') }}
                 </Badge>
               </div>
-              <p class="text-[11px] text-muted-foreground">
-                WhatsApp · {{ contactsStore.currentContact.phone_number }}
-              </p>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span class="truncate"><span class="hidden sm:inline">WhatsApp · </span>{{ contactsStore.currentContact.phone_number }}</span>
+                <AssigneeBadge :owner="contactsStore.currentContact.assignee" />
+              </div>
             </div>
           </div>
           <div class="flex items-center gap-1">
@@ -2005,7 +2031,7 @@ async function sendMediaMessage() {
               :whatsapp-account="selectedAccount"
             />
             <Button v-if="canAssignContacts" variant="outline" class="inbox-assign" @click="isAssignDialogOpen = true">{{ $t('workspace.inbox.assign') }}</Button>
-            <Button v-if="authStore.hasPermission('chat', 'write') && contactsStore.currentContact.last_message_at" :disabled="savingResolution" @click="changeResolution">{{ $t(contactsStore.currentContact.resolved ? 'workspace.inbox.reopen' : 'workspace.inbox.resolve') }}</Button>
+            <Button v-if="authStore.hasPermission('chat', 'write') && contactsStore.currentContact.last_message_at" class="inbox-resolve" :disabled="savingResolution" @click="changeResolution">{{ $t(contactsStore.currentContact.resolved ? 'workspace.inbox.reopen' : 'workspace.inbox.resolve') }}</Button>
             <!-- Custom Action Buttons -->
             <Tooltip v-for="action in customActions" :key="action.id">
               <TooltipTrigger as-child>
@@ -2043,6 +2069,9 @@ async function sendMediaMessage() {
                   <span>Delete conversation permanently</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem v-if="authStore.hasPermission('chat','write') && contactsStore.currentContact.last_message_at" @click="changeResolution">
+                  <Check class="mr-2 size-4" />{{ $t(contactsStore.currentContact.resolved ? 'workspace.inbox.reopen' : 'workspace.inbox.resolve') }}
+                </DropdownMenuItem>
                 <DropdownMenuItem v-if="canAssignContacts" @click="isAssignDialogOpen = true">
                   <UserPlus class="mr-2 h-4 w-4" />
                   <span>{{ $t('chat.assignToAgent') }}</span>
@@ -2948,24 +2977,26 @@ async function sendMediaMessage() {
 </style>
 
 <style scoped>
-.inbox { position: relative; }
-.inbox-contacts { display: flex; flex: 0 0 clamp(300px,25vw,380px); min-height: 0; flex-direction: column; }
+.inbox { position:relative; background:hsl(var(--muted)); }
+.inbox-thread { background:hsl(var(--muted)); }
+.inbox-list-heading { max-height:55%; overflow-y:auto; flex-shrink:0; }
+.inbox-contacts { display: flex; flex: 0 0 clamp(334px,27vw,388px); min-height: 0; flex-direction: column; }
 .inbox-thread { display: flex; }
 .inbox-thread-header > :first-child { flex: 1 1 auto; min-width: 0; }
-.inbox-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.inbox-filters button { padding: 6px 14px; border-radius: 99px; color: hsl(var(--muted-foreground)); transition: background 150ms ease; }
+.inbox-filters { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.inbox-filters button { padding: 5px 9px; border-radius: 5px; font-size:13px; font-weight:500; color: hsl(var(--muted-foreground)); transition: background 150ms ease; }
 .inbox-filters button:hover { background: hsl(var(--muted)); }
 .inbox-filters button[aria-pressed='true'] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
-.inbox-contact { display: flex; align-items: center; width: 100%; gap: 12px; padding: 14px 12px; border-radius: 0; border-bottom:1px solid hsl(var(--border)); text-align: start; transition: background 150ms ease; }
+.inbox-contact { display: flex; align-items: center; width: 100%; gap: 12px; padding: 11px 10px; border-radius: 0; border-bottom:1px solid hsl(var(--border)); text-align: start; transition: background 150ms ease; }
 .inbox-contact:hover { background:hsl(var(--muted)); }
 .inbox-contact[aria-current='true'] { background:hsl(var(--secondary)); box-shadow:inset 3px 0 hsl(var(--primary)); }
 .inbox-contact[aria-current='true'] :deep(.inbox-avatar) { background: hsl(var(--primary)); color: white; }
 .inbox-contact:focus-visible, .inbox-filters button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 
-.inbox-list-heading { padding: 24px 20px 12px; }
+.inbox-list-heading { padding: 18px 16px 12px; border-bottom:1px solid hsl(var(--border)); }
 .inbox-list-heading h1 { line-height: 24px; }
 .inbox-list-heading > div:first-child button { height: 24px; }
-.inbox-list-heading .inbox-search { margin-top: 14px; height: 44px; border-radius: 11px; background: hsl(var(--muted)); border: 0; padding: 0 16px; }
+.inbox-list-heading .inbox-search { margin-top: 12px; height: 37px; border-radius: 6px; background: hsl(var(--muted)); border: 1px solid hsl(var(--border)); padding: 0 12px; }
 .inbox-thread-header { padding: 16px 24px; gap: 12px; }
 .inbox-thread-header > div:first-child { gap: 12px; }
 .inbox-thread-header .inbox-back { display: none; }
@@ -2992,7 +3023,7 @@ async function sendMediaMessage() {
 .expanded textarea { height: 50dvh; }
 @media (max-width:820px) {
   .inbox-thread-header .inbox-back { display: inline-flex; }
-  .inbox-thread-header .inbox-assign { display: none; }
+  .inbox-thread-header :is(.inbox-assign, .inbox-resolve) { display: none; }
   .inbox-thread-header { padding: 12px 16px; }
   .inbox-messages { padding: 16px; }
   .inbox-compose-area { padding: 0 16px max(16px,env(safe-area-inset-bottom)); }

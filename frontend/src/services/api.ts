@@ -188,10 +188,10 @@ export const accountsService = {
   list: () => api.get('/accounts')
 }
 
-export type ContactListView = 'all' | 'mine' | 'unassigned' | 'resolved'
+export type ContactListView = 'all' | 'mine' | 'unassigned' | 'resolved' | 'unread' | 'open' | 'blocked'
 
 export const contactsService = {
-  list: (params?: { search?: string; page?: number; limit?: number; tags?: string; view?: ContactListView }) =>
+  list: (params?: { search?: string; page?: number; limit?: number; tags?: string; assignee?: string; view?: ContactListView }) =>
     api.get('/contacts', { params }),
   get: (id: string) => api.get(`/contacts/${id}`),
   create: (data: any) => api.post('/contacts', data),
@@ -746,6 +746,10 @@ export interface Organization {
 }
 
 export const organizationsService = {
+  current: () => api.get('/organizations/current'),
+  remove: (id: string, name: string) => api.delete('/organizations/' + id, { data: { name } }),
+  deleted: () => api.get('/organizations/deleted'),
+  restore: (id: string) => api.post('/organizations/' + id + '/restore'),
   list: () => api.get<{ organizations: Organization[] }>('/organizations'),
   create: (data: { name: string }) => api.post('/organizations', data),
   // Members

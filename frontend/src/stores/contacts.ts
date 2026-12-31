@@ -15,6 +15,7 @@ function normalizeContactSearch(raw: string): string {
 }
 
 export interface Contact {
+  assignee?: { id: string; name: string } | null
   blocked?: boolean
   id: string
   phone_number: string
@@ -94,6 +95,7 @@ export const useContactsStore = defineStore('contacts', () => {
   const isLoadingOlderMessages = ref(false)
   const hasMoreMessages = ref(false)
   const searchQuery = ref('')
+  const assignee = ref('')
   const contactListView = ref<ContactListView>('all')
   let contactListRequest = 0
   const selectedTags = ref<string[]>([])
@@ -129,6 +131,7 @@ export const useContactsStore = defineStore('contacts', () => {
         limit: contactsLimit.value,
         tags: tagsParam,
         search: normalizeContactSearch(searchQuery.value) || undefined,
+        assignee: assignee.value || undefined,
         view: contactListView.value,
         ...params
       })
@@ -161,6 +164,7 @@ export const useContactsStore = defineStore('contacts', () => {
         limit: contactsLimit.value,
         tags: tagsParam,
         search,
+        assignee: assignee.value || undefined,
         view: contactListView.value
       })
       if (request !== contactListRequest) return
@@ -184,6 +188,7 @@ export const useContactsStore = defineStore('contacts', () => {
 
   let selectionRequest = 0
   function resetInbox() {
+    assignee.value = ''
     ++selectionRequest
     ++contactListRequest
     contacts.value = []
@@ -418,6 +423,7 @@ export const useContactsStore = defineStore('contacts', () => {
     hasMoreMessages,
     searchQuery,
     contactListView,
+    assignee,
     selectedTags,
     replyingTo,
     filteredContacts,

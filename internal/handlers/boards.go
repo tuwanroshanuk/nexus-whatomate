@@ -23,7 +23,7 @@ func (a *App) plannerAuth(r *fastglue.Request, action string) (uuid.UUID, uuid.U
 
 func (a *App) boardsFor(org, user uuid.UUID) *gorm.DB {
 	grants := a.DB.Model(&models.BoardShare{}).Select("board_id").Where("organization_id=? AND (user_id IS NULL OR user_id=?)", org, user)
-	return a.DB.Model(&models.Board{}).Where("((organization_id=? AND owner_id=?) OR id IN (?))", org, user, grants)
+	return a.DB.Model(&models.Board{}).Where("organization_id IN (?)", a.DB.Model(&models.Organization{}).Select("id")).Where("((organization_id=? AND owner_id=?) OR id IN (?))", org, user, grants)
 }
 
 func (a *App) ListBoards(r *fastglue.Request) error {
@@ -94,6 +94,7 @@ func (a *App) BoardDetail(r *fastglue.Request) error {
 		ProfileName, PhoneNumber string
 	}
 	if a.DB.Model(&models.BoardCard{}).Select("board_cards.*, contacts.profile_name, contacts.phone_number").
+		Joins("JOIN organizations o ON o.id=board_cards.organization_id AND o.deleted_at IS NULL").
 		Joins("JOIN contacts ON contacts.id=board_cards.contact_id AND contacts.organization_id=board_cards.organization_id AND contacts.deleted_at IS NULL").
 		Where("board_cards.board_id=? AND (board_cards.organization_id<>? OR board_cards.contact_id IN (?))", id, org, a.visibleContacts(user, org).Select("id")).
 		Order("board_cards.updated_at DESC").Find(&rows).Error != nil {

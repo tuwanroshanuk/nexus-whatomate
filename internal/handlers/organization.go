@@ -12,6 +12,7 @@ import (
 	"github.com/shridarpatil/whatomate/internal/utils"
 	"github.com/valyala/fasthttp"
 	"github.com/zerodha/fastglue"
+	"gorm.io/gorm"
 )
 
 // generalSettingsSnapshot extracts the fields shown on the General tab into a
@@ -382,6 +383,9 @@ func (a *App) ListOrganizations(r *fastglue.Request) error {
 // GetCurrentOrganization returns the current user's organization details
 func (a *App) GetCurrentOrganization(r *fastglue.Request) error {
 	orgID, err := a.getOrgID(r)
+	if err == gorm.ErrRecordNotFound {
+		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Organization not found", nil, "")
+	}
 	if err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusUnauthorized, "Unauthorized", nil, "")
 	}

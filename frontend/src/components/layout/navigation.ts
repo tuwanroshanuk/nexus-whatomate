@@ -47,7 +47,7 @@ export interface NavSection {
 export const navigationSections: NavSection[] = [
   {
     label: 'nav.sectionMain',
-    permissions: ['analytics', 'chat'],
+    permissions: ['analytics', 'chat', 'contacts'],
     items: [
       {
         name: 'nav.dashboard',
@@ -61,6 +61,7 @@ export const navigationSections: NavSection[] = [
         icon: MessageSquare,
         permission: 'chat'
       },
+      { name: 'nav.contacts', path: '/settings/contacts', icon: Contact, permission: 'contacts' },
       { name: 'nav.boards', path: '/boards', icon: Columns3, permission: 'chat' },
     ]
   },

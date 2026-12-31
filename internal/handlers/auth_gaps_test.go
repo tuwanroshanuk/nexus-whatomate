@@ -211,6 +211,31 @@ func TestApp_GetWSToken_Success(t *testing.T) {
 	assert.Greater(t, ttl, 25*time.Second, "WS token should be issued with ~30s TTL")
 }
 
+func TestApp_GetWSToken_SelectedWorkspace(t *testing.T) {
+	app := newTestApp(t)
+	home := testutil.CreateTestOrganization(t, app.DB)
+	target := testutil.CreateTestOrganization(t, app.DB)
+	role := testutil.CreateAdminRole(t, app.DB, home.ID)
+	user := testutil.CreateTestUser(t, app.DB, home.ID, testutil.WithSuperAdmin(), testutil.WithRoleID(&role.ID))
+	req := testutil.NewGETRequest(t)
+	testutil.SetAuthContext(req, home.ID, user.ID)
+	req.RequestCtx.Request.Header.Set("X-Organization-ID", target.ID.String())
+	require.NoError(t, app.GetWSToken(req))
+	var resp struct{ Data struct{ Token string } }
+	require.NoError(t, json.Unmarshal(testutil.GetResponseBody(req), &resp))
+	claims := &middleware.JWTClaims{}
+	_, err := jwt.ParseWithClaims(resp.Data.Token, claims, func(*jwt.Token) (any, error) { return []byte(testutil.TestJWTSecret), nil })
+	require.NoError(t, err)
+	require.Equal(t, target.ID, claims.OrganizationID)
+
+	outsider := testutil.CreateTestUser(t, app.DB, home.ID, testutil.WithRoleID(&role.ID))
+	denied := testutil.NewGETRequest(t)
+	testutil.SetAuthContext(denied, home.ID, outsider.ID)
+	denied.RequestCtx.Request.Header.Set("X-Organization-ID", target.ID.String())
+	require.NoError(t, app.GetWSToken(denied))
+	require.Equal(t, fasthttp.StatusUnauthorized, testutil.GetResponseStatusCode(denied))
+}
+
 func TestApp_GetWSToken_MissingUserID(t *testing.T) {
 	app := newTestApp(t)
 	org := testutil.CreateTestOrganization(t, app.DB)

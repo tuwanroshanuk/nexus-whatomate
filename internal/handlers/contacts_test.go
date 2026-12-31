@@ -1805,7 +1805,8 @@ func TestApp_ConversationResolution(t *testing.T) {
 		return resp.Data.Contacts
 	}
 	set(true)
-	require.Empty(t, list("all"))
+	require.Len(t, list("all"), 1)
+	require.Empty(t, list("open"))
 	require.Len(t, list(""), 1)
 	require.True(t, list("resolved")[0].Resolved)
 	set(false)

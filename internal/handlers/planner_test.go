@@ -167,3 +167,106 @@ func TestPlannerAccessAndBooking(t *testing.T) {
 	owner.call(app.ShareBoard, b, map[string]any{"revoke": grant.ID}, 200)
 	second.call(app.BoardDetail, b, nil, 404)
 }
+
+func TestAdminConversationVisibility(t *testing.T) {
+	app := newTestApp(t)
+	org := testutil.CreateTestOrganization(t, app.DB)
+	home := testutil.CreateTestOrganization(t, app.DB)
+	role := testutil.CreateTestRoleExact(t, app.DB, org.ID, "admin", true, false, nil)
+	admin := testutil.CreateTestUser(t, app.DB, org.ID, testutil.WithRoleID(&role.ID))
+	super := testutil.CreateTestUser(t, app.DB, home.ID, testutil.WithRoleID(&testutil.CreateAdminRole(t, app.DB, home.ID).ID), testutil.WithSuperAdmin())
+	agent := testutil.CreateTestUser(t, app.DB, org.ID)
+	unassigned := testutil.CreateTestContact(t, app.DB, org.ID)
+	c := testutil.CreateTestContact(t, app.DB, org.ID)
+	now := time.Now()
+	require.NoError(t, app.DB.Model(c).Updates(map[string]any{"assigned_user_id": agent.ID, "last_message_at": now, "resolved_through": now}).Error)
+	require.NoError(t, app.DB.Model(unassigned).Update("last_message_at", now).Error)
+	require.NoError(t, app.DB.Model(&models.UserOrganization{}).Where("user_id=?", admin.ID).Update("conversation_scope", "assigned").Error)
+	for _, id := range []uuid.UUID{admin.ID, super.ID} {
+		client := plannerClient{t, org.ID, id}
+		data := client.call(app.ListContacts, uuid.Nil, nil, 200)
+		require.Contains(t, data, c.ID.String())
+		require.Contains(t, data, unassigned.ID.String())
+		require.Contains(t, data, agent.FullName)
+		client.call(app.GetContact, c.ID, nil, 200)
+	}
+	outside := plannerClient{t, home.ID, super.ID}
+	outside.call(app.GetContact, c.ID, nil, 404)
+	req := testutil.NewGETRequest(t)
+	testutil.SetAuthContext(req, home.ID, super.ID)
+	req.RequestCtx.Request.Header.Set("X-Organization-ID", org.ID.String())
+	testutil.SetQueryParam(req, "view", "resolved")
+	require.NoError(t, app.ListContacts(req))
+	require.Contains(t, string(testutil.GetResponseBody(req)), c.ID.String())
+	require.NotContains(t, string(testutil.GetResponseBody(req)), unassigned.ID.String())
+}
+
+func TestAdminConversationFilters(t *testing.T) {
+	app := newTestApp(t)
+	org := testutil.CreateTestOrganization(t, app.DB)
+	role := testutil.CreateTestRoleExact(t, app.DB, org.ID, "admin", true, false, nil)
+	admin := testutil.CreateTestUser(t, app.DB, org.ID, testutil.WithRoleID(&role.ID))
+	agent := testutil.CreateTestUser(t, app.DB, org.ID)
+	live := testutil.CreateTestContact(t, app.DB, org.ID)
+	blocked := testutil.CreateTestContact(t, app.DB, org.ID)
+	now := time.Now()
+	require.NoError(t, app.DB.Model(live).Updates(map[string]any{"assigned_user_id": admin.ID, "last_message_at": now}).Error)
+	require.NoError(t, app.DB.Model(blocked).Updates(map[string]any{"blocked": true, "last_message_at": now}).Error)
+	require.NoError(t, app.DB.Create(&models.AgentTransfer{OrganizationID: org.ID, ContactID: live.ID, Status: "active", AgentID: &agent.ID}).Error)
+	require.NoError(t, app.DB.Create(&models.Message{OrganizationID: org.ID, ContactID: live.ID, Direction: models.DirectionIncoming, MessageType: "text", Status: "delivered"}).Error)
+	for _, test := range []struct {
+		view, owner   string
+		live, blocked bool
+	}{
+		{"all", "", true, true}, {"open", "", true, false}, {"blocked", "", false, true},
+		{"unread", "", true, false}, {"mine", "", false, false}, {"unassigned", "", false, false},
+		{"all", agent.ID.String(), true, false}, {"all", admin.ID.String(), false, false},
+	} {
+		req := testutil.NewGETRequest(t)
+		testutil.SetAuthContext(req, org.ID, admin.ID)
+		testutil.SetQueryParam(req, "view", test.view)
+		testutil.SetQueryParam(req, "assignee", test.owner)
+		require.NoError(t, app.ListContacts(req))
+		require.Equal(t, 200, testutil.GetResponseStatusCode(req))
+		var result struct {
+			Data struct {
+				Contacts []struct {
+					ID       uuid.UUID
+					Assignee *struct{ ID uuid.UUID }
+				}
+			}
+		}
+		require.NoError(t, json.Unmarshal(testutil.GetResponseBody(req), &result))
+		seen := map[uuid.UUID]bool{}
+		for _, c := range result.Data.Contacts {
+			seen[c.ID] = true
+			if c.ID == live.ID {
+				require.NotNil(t, c.Assignee)
+				require.Equal(t, agent.ID, c.Assignee.ID)
+			}
+		}
+		require.Equal(t, test.live, seen[live.ID], test.view)
+		require.Equal(t, test.blocked, seen[blocked.ID], test.view)
+	}
+}
+
+func TestOrganizationTrash(t *testing.T) {
+	app := newTestApp(t)
+	org := testutil.CreateTestOrganization(t, app.DB)
+	home := testutil.CreateTestOrganization(t, app.DB)
+	super := testutil.CreateTestUser(t, app.DB, home.ID, testutil.WithRoleID(&testutil.CreateAdminRole(t, app.DB, home.ID).ID), testutil.WithSuperAdmin())
+	admin := plannerClient{t, org.ID, super.ID}
+	original := plannerClient{t, home.ID, super.ID}
+	member := plannerClient{t, org.ID, testutil.CreateTestUser(t, app.DB, home.ID).ID}
+	body := map[string]string{"name": org.Name}
+	member.call(app.DeleteOrganization, org.ID, body, 403)
+	original.call(app.DeleteOrganization, org.ID, body, 403)
+	original.call(app.DeleteOrganization, home.ID, map[string]string{"name": home.Name}, 409)
+	admin.call(app.DeleteOrganization, org.ID, map[string]string{"name": "mistyped"}, 409)
+	admin.call(app.DeleteOrganization, org.ID, body, 200)
+	require.NotContains(t, original.call(app.ListOrganizations, uuid.Nil, nil, 200), org.ID.String())
+	require.Contains(t, original.call(app.ListDeletedOrganizations, uuid.Nil, nil, 200), org.ID.String())
+	admin.call(app.ListContacts, uuid.Nil, nil, 401)
+	original.call(app.RestoreOrganization, org.ID, nil, 200)
+	admin.call(app.ListContacts, uuid.Nil, nil, 200)
+}
