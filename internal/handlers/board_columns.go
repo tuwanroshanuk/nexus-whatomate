@@ -168,13 +168,13 @@ func (a *App) BoardDirectory(r *fastglue.Request) error {
 	return r.SendEnvelope(d)
 }
 
-func validTargets(ids []uuid.UUID, options []boardPerson) bool {
+func validTargets(ids []uuid.UUID, options []boardPerson, prior []uuid.UUID) bool {
 	if len(ids) > 100 {
 		return false
 	}
 	seen := make(map[uuid.UUID]bool, len(ids))
 	for _, id := range ids {
-		if seen[id] || !slices.ContainsFunc(options, func(o boardPerson) bool { return o.ID == id }) {
+		if seen[id] || (!slices.Contains(prior, id) && !slices.ContainsFunc(options, func(o boardPerson) bool { return o.ID == id })) {
 			return false
 		}
 		seen[id] = true
@@ -197,7 +197,7 @@ func (a *App) ShareBoardTeams(r *fastglue.Request) error {
 		if err != nil {
 			return err
 		}
-		if !validTargets(req.Teams, d.Teams) {
+		if !validTargets(req.Teams, d.Teams, nil) {
 			return errBoardInput
 		}
 		b.TeamIDs = req.Teams

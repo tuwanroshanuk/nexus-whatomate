@@ -2,12 +2,13 @@ package handlers_test
 
 import (
 	"encoding/json"
+	"testing"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/shridarpatil/whatomate/internal/models"
 	"github.com/shridarpatil/whatomate/test/testutil"
 	"github.com/stretchr/testify/require"
-	"testing"
-	"time"
 )
 
 func TestBoardImportAndCollaboration(t *testing.T) {
@@ -42,6 +43,18 @@ func TestBoardImportAndCollaboration(t *testing.T) {
 	var updated models.Board
 	require.NoError(t, app.DB.First(&updated, "id=?", b).Error)
 	review := updated.Columns[len(updated.Columns)-1].ID
+	// Agents can update a shared task without directory permissions. They
+	// may retain the existing assignments but cannot add undisclosed users.
+	change := tasks[0].Details
+	change.Notes = "Updated after review"
+	edit := map[string]any{"card_id": tasks[0].ID, "stage": tasks[0].Stage, "details": change}
+	m.call(app.SaveCard, b, edit, 200)
+	var saved models.BoardCard
+	require.NoError(t, app.DB.First(&saved, "id=?", tasks[0].ID).Error)
+	require.Equal(t, change, saved.Details)
+	change.Members = append(change.Members, outside.ID)
+	edit["details"] = change
+	m.call(app.SaveCard, b, edit, 400)
 	m.call(app.SaveCard, b, map[string]any{"card_id": tasks[0].ID, "stage": review}, 200)
 	a.call(app.SaveCard, b, map[string]any{"card_id": tasks[1].ID, "stage": "invalid"}, 400)
 	a.call(app.SaveCard, b, map[string]any{"stage": review, "title": "Manual", "details": assignment}, 200)
