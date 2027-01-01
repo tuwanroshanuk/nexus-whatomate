@@ -123,6 +123,23 @@ func GetMigrationModels() []MigrationModel {
 	}
 }
 
+// Previously every board card was linked to a customer. GORM leaves the
+// old NOT NULL constraint in place on some PostgreSQL versions. Keep the
+// existing customer unique index (Postgres allows multiple NULLs).
+func migrateStandaloneCards(db *gorm.DB) error {
+	return db.Exec(`DO $$
+ BEGIN
+   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='board_cards'::regclass
+              AND attname='contact_id' AND attnotnull) THEN
+     ALTER TABLE board_cards ALTER COLUMN contact_id DROP NOT NULL;
+   END IF;
+   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
+              AND table_name='board_cards' AND column_name='title' AND character_maximum_length < 512) THEN
+     ALTER TABLE board_cards ALTER COLUMN title TYPE varchar(512);
+   END IF;
+ END $$`).Error
+}
+
 // AutoMigrate runs auto migration for all models (silent mode)
 func AutoMigrate(db *gorm.DB) error {
 	migrationModels := GetMigrationModels()
@@ -131,7 +148,7 @@ func AutoMigrate(db *gorm.DB) error {
 			return err
 		}
 	}
-	return nil
+	return migrateStandaloneCards(db)
 }
 
 // RunMigrationWithProgress runs migrations with a progress bar display
@@ -169,6 +186,9 @@ func RunMigrationWithProgress(db *gorm.DB, adminCfg *config.DefaultAdminConfig) 
 		currentStep++
 	}
 
+	if err := migrateStandaloneCards(silentDB); err != nil {
+		return fmt.Errorf("migrate standalone cards: %w", err)
+	}
 	// Create indexes
 	for _, idx := range indexes {
 		printProgress(currentStep, totalSteps)

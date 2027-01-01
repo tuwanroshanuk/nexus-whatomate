@@ -6,7 +6,23 @@ import (
 	"github.com/google/uuid"
 )
 
+type BoardColumn struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	// Preserve automation targets when their original column is removed.
+	Routes []string `json:"routes,omitempty"`
+}
+
+type CardDetails struct {
+	Notes   string      `json:"notes,omitempty"`
+	Labels  []string    `json:"labels,omitempty"`
+	Members []uuid.UUID `json:"members,omitempty"`
+	Teams   []uuid.UUID `json:"teams,omitempty"`
+}
+
 type Board struct {
+	Columns []BoardColumn `gorm:"serializer:json;type:jsonb" json:"columns,omitempty"`
+	TeamIDs []uuid.UUID   `gorm:"serializer:json;type:jsonb" json:"-"`
 	BaseModel
 	OrganizationID uuid.UUID `gorm:"type:uuid;not null;index" json:"organization_id"`
 	OwnerID        uuid.UUID `gorm:"type:uuid;not null;index" json:"owner_id"`
@@ -24,12 +40,14 @@ type BoardShare struct {
 
 type BoardCard struct {
 	BaseModel
-	BoardID        uuid.UUID  `gorm:"type:uuid;not null;uniqueIndex:idx_board_customer" json:"board_id"`
-	ContactID      uuid.UUID  `gorm:"type:uuid;not null;uniqueIndex:idx_board_customer" json:"contact_id"`
-	OrganizationID uuid.UUID  `gorm:"type:uuid;not null;index" json:"organization_id"`
-	Stage          string     `gorm:"size:24;not null" json:"stage"`
-	Title          string     `gorm:"size:100" json:"title"`
-	DueAt          *time.Time `json:"due_at"`
+	BoardID        uuid.UUID   `gorm:"type:uuid;not null;uniqueIndex:idx_board_customer" json:"board_id"`
+	ContactID      *uuid.UUID  `gorm:"type:uuid;uniqueIndex:idx_board_customer" json:"contact_id"`
+	OrganizationID uuid.UUID   `gorm:"type:uuid;not null;index" json:"organization_id"`
+	Stage          string      `gorm:"size:24;not null" json:"stage"`
+	Title          string      `gorm:"size:512" json:"title"`
+	Details        CardDetails `gorm:"serializer:json;type:jsonb" json:"details"`
+	Position       int         `gorm:"default:0" json:"position"`
+	DueAt          *time.Time  `json:"due_at"`
 }
 
 // A slot is an agent's availability. A reservation converts that exact row

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useMediaQuery } from '@vueuse/core'
+import { PanelRight, CalendarDays } from 'lucide-vue-next'
 import AssigneeBadge from '@/components/chat/AssigneeBadge.vue'
 import { confirmRemoval } from '@/composables/useConfirmation'
 import { ref, watch, onMounted, onUnmounted, nextTick, computed, defineAsyncComponent } from 'vue'
@@ -200,7 +202,13 @@ const newMessagesCount = ref(0)
 const firstUnreadId = ref<string | null>(null)
 const isAtBottom = ref(true)
 const SCROLL_BOTTOM_THRESHOLD = 80
-const isInfoPanelOpen = ref(false)
+const wideInbox = useMediaQuery('(min-width: 1380px)')
+const isInfoPanelOpen = ref(wideInbox.value)
+watch(wideInbox,wide=>{ isInfoPanelOpen.value=wide })
+function toggleInfo(){
+ if(isNotesPanelOpen.value){isNotesPanelOpen.value=false;isInfoPanelOpen.value=true}
+ else isInfoPanelOpen.value=!isInfoPanelOpen.value
+}
 const isNotesPanelOpen = ref(false)
 const contactSessionData = ref<any>(null)
 
@@ -657,8 +665,11 @@ async function selectContact(id: string) {
     contactAccounts.value = []
     contactsStore.setAccountFilter(null)
 
+    contactSessionData.value=null
+    isNotesPanelOpen.value=false
     contactsStore.setCurrentContact(contact)
     await contactsStore.fetchMessages(id)
+    if (contactsStore.currentContact?.id!==id) return
 
     // Discover distinct accounts from the unfiltered message set
     const accounts = new Set<string>()
@@ -710,11 +721,10 @@ async function selectContact(id: string) {
       notesStore.fetchNotes(id),
       contactsService.getSessionData(id).catch(() => null)
     ])
+    if (contactsStore.currentContact?.id!==id) return
     if (sessionResult) {
       contactSessionData.value = sessionResult.data.data || sessionResult.data
-      if (contactSessionData.value?.panel_config?.sections?.length > 0) {
-        isInfoPanelOpen.value = true
-      }
+
     } else {
       contactSessionData.value = null
     }
@@ -2048,6 +2058,7 @@ async function sendMediaMessage() {
               </TooltipTrigger>
               <TooltipContent>{{ action.name }}</TooltipContent>
             </Tooltip>
+            <Button variant="ghost" size="icon" class="size-8 shrink-0" :aria-pressed="isInfoPanelOpen&&!isNotesPanelOpen" aria-label="Contact details" title="Contact details" @click="toggleInfo"><PanelRight class="size-4"/></Button>
             <DropdownMenu>
               <DropdownMenuTrigger as-child>
                 <Button variant="ghost" size="icon" :aria-label="$t('workspace.inbox.actions')" class="h-8 w-8">
@@ -2084,7 +2095,7 @@ async function sendMediaMessage() {
                   <Play class="mr-2 h-4 w-4" />
                   <span>{{ $t('chat.resumeChatbot') }}</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem id="info-button" @click="isInfoPanelOpen = !isInfoPanelOpen">
+                <DropdownMenuItem id="info-button" @click="toggleInfo">
                   <Info class="mr-2 h-4 w-4" />
                   <span>{{ isInfoPanelOpen ? $t('chat.hideContactDetails') : $t('chat.viewContactDetails') }}</span>
                 </DropdownMenuItem>
@@ -2682,13 +2693,33 @@ async function sendMediaMessage() {
 
     <!-- Contact Info Panel -->
     <ContactInfoPanel
-      v-if="contactsStore.currentContact && isInfoPanelOpen"
+      v-if="contactsStore.currentContact && isInfoPanelOpen && !isNotesPanelOpen"
       class="inbox-detail-panel"
       :contact="contactsStore.currentContact"
       :session-data="contactSessionData"
       @close="isInfoPanelOpen = false"
       @tags-updated="(tags) => contactsStore.updateContactTags(contactsStore.currentContact!.id, tags)"
-    />
+    >
+     <section class="grid gap-3 border-b pb-4">
+      <div class="flex items-center justify-between gap-2"><span class="text-xs text-muted-foreground">Assigned to</span>
+        <AssigneeBadge :owner="contactsStore.currentContact.assignee"/>
+      </div>
+      <div class="thread-tools">
+       <button v-if="canAssignContacts" @click="isAssignDialogOpen=true"><UserPlus/>Assign</button>
+       <button @click="isNotesPanelOpen=true"><StickyNote/>Notes</button>
+       <button v-if="authStore.hasPermission('chat','write')" @click="router.push({path:'/boards',query:{customer:contactsStore.currentContact.id}})"><CalendarDays/>Book</button>
+      </div>
+     </section>
+     <section v-if="viewableMedia.length" class="border-b pb-4">
+      <h5 class="text-sm font-medium mb-3">Shared media &amp; files · {{viewableMedia.length}}</h5>
+      <div class="grid grid-cols-3 gap-1.5">
+       <button v-for="m in viewableMedia.slice(-9).reverse()" :key="m.id" class="aspect-square rounded-md overflow-hidden bg-muted flex flex-col items-center justify-center gap-1" :title="m.media_filename||m.message_type" @click="openMediaPreview(m)">
+        <img v-if="['image','sticker'].includes(m.message_type)" :src="getMediaUrl(m)" loading="lazy" :alt="m.media_filename||m.message_type" class="size-full object-cover"/>
+        <template v-else><FileText class="size-5 text-primary"/><span class="text-xs truncate w-full px-1">{{m.media_filename||m.message_type}}</span></template>
+       </button>
+      </div>
+     </section>
+    </ContactInfoPanel>
 
     <!-- Template Params Dialog -->
     <Dialog v-model:open="templateDialogOpen">

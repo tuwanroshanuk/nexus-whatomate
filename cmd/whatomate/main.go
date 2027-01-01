@@ -712,6 +712,10 @@ func setupRoutes(g *fastglue.Fastglue, app *handlers.App, lo logf.Logger, basePa
 	// Contacts
 	g.GET("/api/boards", app.ListBoards)
 	g.POST("/api/boards", app.CreateBoard)
+	g.GET("/api/boards/directory", app.BoardDirectory)
+	g.POST("/api/boards/import", app.ImportBoard)
+	g.PUT("/api/boards/{id}/columns", app.EditColumns)
+	g.PUT("/api/boards/{id}/teams", app.ShareBoardTeams)
 	g.GET("/api/boards/{id}", app.BoardDetail)
 	g.PUT("/api/boards/{id}/shares", app.ShareBoard)
 	g.PUT("/api/boards/{id}/cards", app.SaveCard)

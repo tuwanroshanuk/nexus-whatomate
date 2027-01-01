@@ -3,6 +3,7 @@ package handlers
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/shridarpatil/whatomate/internal/models"
@@ -23,7 +24,10 @@ func (a *App) plannerAuth(r *fastglue.Request, action string) (uuid.UUID, uuid.U
 
 func (a *App) boardsFor(org, user uuid.UUID) *gorm.DB {
 	grants := a.DB.Model(&models.BoardShare{}).Select("board_id").Where("organization_id=? AND (user_id IS NULL OR user_id=?)", org, user)
-	return a.DB.Model(&models.Board{}).Where("organization_id IN (?)", a.DB.Model(&models.Organization{}).Select("id")).Where("((organization_id=? AND owner_id=?) OR id IN (?))", org, user, grants)
+	return a.DB.Model(&models.Board{}).Where("organization_id IN (?)", a.DB.Model(&models.Organization{}).Select("id")).Where(`((organization_id=? AND (owner_id=? OR EXISTS (
+  SELECT 1 FROM team_members tm JOIN teams t ON t.id=tm.team_id AND t.deleted_at IS NULL AND t.is_active
+  WHERE tm.deleted_at IS NULL AND t.organization_id=boards.organization_id AND tm.user_id=? AND jsonb_exists(boards.team_ids,tm.team_id::text)
+  ))) OR id IN (?))`, org, user, user, grants)
 }
 
 func (a *App) ListBoards(r *fastglue.Request) error {
@@ -54,7 +58,7 @@ func (a *App) CreateBoard(r *fastglue.Request) error {
 		return nil
 	}
 	name := strings.TrimSpace(req.Name)
-	if name == "" || len(name) > 90 {
+	if name == "" || utf8.RuneCountInString(name) > 90 {
 		return r.SendErrorEnvelope(400, "Enter a short board name", nil, "")
 	}
 	board := models.Board{OwnerID: user, OrganizationID: org, Name: name}
@@ -65,13 +69,14 @@ func (a *App) CreateBoard(r *fastglue.Request) error {
 }
 
 type boardItem struct {
-	ID        uuid.UUID  `json:"id"`
-	Stage     string     `json:"stage"`
-	Title     string     `json:"title"`
-	ContactID *uuid.UUID `json:"contact_id,omitempty"`
-	Customer  string     `json:"customer,omitempty"`
-	DueAt     *time.Time `json:"due_at,omitempty"`
-	Foreign   bool       `json:"foreign"`
+	Details   *models.CardDetails `json:"details,omitempty"`
+	ID        uuid.UUID           `json:"id"`
+	Stage     string              `json:"stage"`
+	Title     string              `json:"title"`
+	ContactID *uuid.UUID          `json:"contact_id,omitempty"`
+	Customer  string              `json:"customer,omitempty"`
+	DueAt     *time.Time          `json:"due_at,omitempty"`
+	Foreign   bool                `json:"foreign"`
 }
 
 func (a *App) BoardDetail(r *fastglue.Request) error {
@@ -95,17 +100,26 @@ func (a *App) BoardDetail(r *fastglue.Request) error {
 	}
 	if a.DB.Model(&models.BoardCard{}).Select("board_cards.*, contacts.profile_name, contacts.phone_number").
 		Joins("JOIN organizations o ON o.id=board_cards.organization_id AND o.deleted_at IS NULL").
-		Joins("JOIN contacts ON contacts.id=board_cards.contact_id AND contacts.organization_id=board_cards.organization_id AND contacts.deleted_at IS NULL").
-		Where("board_cards.board_id=? AND (board_cards.organization_id<>? OR board_cards.contact_id IN (?))", id, org, a.visibleContacts(user, org).Select("id")).
-		Order("board_cards.updated_at DESC").Find(&rows).Error != nil {
+		Joins("LEFT JOIN contacts ON contacts.id=board_cards.contact_id AND contacts.organization_id=board_cards.organization_id AND contacts.deleted_at IS NULL").
+		Where("board_cards.board_id=? AND (board_cards.contact_id IS NULL OR (contacts.id IS NOT NULL AND (board_cards.organization_id<>? OR board_cards.contact_id IN (?))))", id, org, a.visibleContacts(user, org).Select("id")).
+		Order("board_cards.position, board_cards.updated_at DESC, board_cards.id").Find(&rows).Error != nil {
 		return plannerError(r)
+	}
+	cols := columnsFor(b)
+	mapped := make(map[string]string)
+	for _, col := range cols {
+		mapped[col.ID] = col.ID
+		for _, route := range col.Routes {
+			mapped[route] = col.ID
+		}
 	}
 	items := make([]boardItem, 0, len(rows))
 	mask := a.ShouldMaskPhoneNumbers(org)
 	for _, row := range rows {
-		entry := boardItem{ID: row.ID, Stage: row.Stage, Title: row.Title, Foreign: row.OrganizationID != org}
+		entry := boardItem{ID: row.ID, Stage: mapped[row.Stage], Title: row.Title, Foreign: row.OrganizationID != org}
 		if !entry.Foreign {
-			entry.ContactID = &row.ContactID
+			entry.ContactID = row.ContactID
+			entry.Details = &row.Details
 			entry.DueAt = row.DueAt
 			name, phone := row.ProfileName, row.PhoneNumber
 			if mask {
@@ -137,7 +151,11 @@ func (a *App) BoardDetail(r *fastglue.Request) error {
 			}
 		}
 	}
-	return r.SendEnvelope(map[string]any{"board": b, "owner": owner, "cards": items, "shares": shares, "workspaces": targets})
+	var teamIDs []uuid.UUID
+	if owner {
+		teamIDs = b.TeamIDs
+	}
+	return r.SendEnvelope(map[string]any{"board": b, "columns": cols, "team_ids": teamIDs, "owner": owner, "cards": items, "shares": shares, "workspaces": targets})
 }
 
 func (a *App) ShareBoard(r *fastglue.Request) error {
@@ -208,68 +226,12 @@ func (a *App) ShareBoard(r *fastglue.Request) error {
 	return r.SendEnvelope(map[string]bool{"shared": true})
 }
 
-func validStage(s string) bool {
-	switch s {
-	case "new", "contacted", "qualified", "booked", "follow_up", "won", "lost":
-		return true
-	}
-	return false
-}
-
 func saveStage(tx *gorm.DB, org, board, contact uuid.UUID, stage string, title *string, due *time.Time) error {
-	card := models.BoardCard{OrganizationID: org, BoardID: board, ContactID: contact, Stage: stage, DueAt: due}
+	card := models.BoardCard{OrganizationID: org, BoardID: board, ContactID: &contact, Stage: stage, DueAt: due}
 	fields := []string{"stage", "due_at", "updated_at"}
 	if title != nil {
 		card.Title = strings.TrimSpace(*title)
 		fields = append(fields, "title")
 	}
 	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "board_id"}, {Name: "contact_id"}}, DoUpdates: clause.AssignmentColumns(fields)}).Create(&card).Error
-}
-
-func (a *App) SaveCard(r *fastglue.Request) error {
-	org, user, err := a.plannerAuth(r, models.ActionWrite)
-	if err != nil {
-		return nil
-	}
-	id, err := parsePathUUID(r, "id", "board")
-	if err != nil {
-		return nil
-	}
-	var req struct {
-		ContactID uuid.UUID  `json:"contact_id"`
-		CardID    uuid.UUID  `json:"card_id"`
-		Stage     string     `json:"stage"`
-		Title     *string    `json:"title"`
-		DueAt     *time.Time `json:"due_at"`
-	}
-	if a.decodeRequest(r, &req) != nil {
-		return nil
-	}
-	if !validStage(req.Stage) || (req.Title != nil && len(*req.Title) > 100) {
-		return r.SendErrorEnvelope(400, "Invalid status or title", nil, "")
-	}
-	var b models.Board
-	if a.boardsFor(org, user).First(&b, "id=?", id).Error != nil {
-		return r.SendErrorEnvelope(404, "Board not found", nil, "")
-	}
-	if req.CardID != uuid.Nil {
-		var card models.BoardCard
-		if a.DB.First(&card, "board_id=? AND id=?", id, req.CardID).Error != nil {
-			return r.SendErrorEnvelope(404, "Card not found", nil, "")
-		}
-		if card.OrganizationID == org && !a.canAccessContact(user, org, card.ContactID) {
-			return r.SendErrorEnvelope(404, "Card not found", nil, "")
-		}
-		if a.DB.Model(&card).Update("stage", req.Stage).Error != nil {
-			return plannerError(r)
-		}
-	} else {
-		if !a.canAccessContact(user, org, req.ContactID) {
-			return r.SendErrorEnvelope(404, "Contact not found", nil, "")
-		}
-		if saveStage(a.DB, org, id, req.ContactID, req.Stage, req.Title, req.DueAt) != nil {
-			return plannerError(r)
-		}
-	}
-	return r.SendEnvelope(map[string]bool{"saved": true})
 }

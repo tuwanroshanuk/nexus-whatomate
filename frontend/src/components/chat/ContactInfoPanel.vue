@@ -22,7 +22,7 @@ import {
   CommandItem,
   CommandList
 } from '@/components/ui/command'
-import { X, ChevronDown, Phone, User, Plus, Check, Tags, Loader2 } from 'lucide-vue-next'
+import { X, ChevronDown, Phone, Plus, Check, Tags, Loader2 } from 'lucide-vue-next'
 import { TagBadge } from '@/components/ui/tag-badge'
 import MetadataSection from '@/components/chat/MetadataSection.vue'
 import { getInitials, getAvatarGradient, formatLabel } from '@/lib/utils'
@@ -82,7 +82,7 @@ const isUpdatingTags = ref(false)
 // Resizable panel state
 const MIN_WIDTH = 280
 const MAX_WIDTH = 480
-const panelWidth = ref(MAX_WIDTH) // Default to max width
+const panelWidth = ref(294)
 const isResizing = ref(false)
 
 // Check if user can edit tags
@@ -254,8 +254,8 @@ async function updateContactTags(tags: string[]) {
 
     <!-- Header -->
     <div class="h-12 px-3 border-b flex items-center justify-between">
-      <h3 class="font-medium text-sm">Contact Info</h3>
-      <Button variant="ghost" size="icon" class="h-8 w-8" @click="emit('close')">
+      <h3 class="font-medium text-sm">Contact details</h3>
+      <Button aria-label="Close contact details" variant="ghost" size="icon" class="h-8 w-8" @click="emit('close')">
         <X class="h-4 w-4" />
       </Button>
     </div>
@@ -278,6 +278,8 @@ async function updateContactTags(tags: string[]) {
             <span>{{ contact.phone_number }}</span>
           </div>
         </div>
+
+        <slot />
 
         <!-- Tags Section (always shown) -->
         <div class="pb-4">
@@ -363,15 +365,8 @@ async function updateContactTags(tags: string[]) {
           />
         </div>
 
-        <!-- No Session Data or no panel config -->
-        <div v-if="!props.sessionData || sortedSections.length === 0" class="text-center py-6 text-muted-foreground border-t">
-          <User class="h-8 w-8 mx-auto mb-2 opacity-50" />
-          <p class="text-sm">No data configured</p>
-          <p class="text-xs mt-1">Configure panel display in the chatbot flow settings.</p>
-        </div>
-
         <!-- Session Data with panel config -->
-        <template v-else>
+        <template v-if="props.sessionData && sortedSections.length">
           <!-- Flow Name Badge -->
           <div v-if="props.sessionData?.flow_name" class="flex items-center gap-2">
             <Badge variant="outline" class="text-xs">

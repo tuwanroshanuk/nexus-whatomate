@@ -4,7 +4,27 @@ export interface Board {
   organization_id: string
   owner_id: string
 }
+export interface Choice {
+  id: string
+  name: string
+}
+export interface Directory {
+  members: Choice[]
+  teams: Choice[]
+}
+export interface Column {
+  id: string
+  label: string
+  routes?: string[]
+}
+export interface Assignments {
+  members?: string[]
+  teams?: string[]
+  labels?: string[]
+  notes?: string
+}
 export interface Card {
+  details?: Assignments
   id: string
   title: string
   customer?: string
@@ -26,20 +46,13 @@ export interface Slot {
   failure?: string
 }
 export interface BoardDetails {
+  columns: Column[]
+  team_ids?: string[]
   owner: boolean
   cards: Card[]
   shares: { id: string; label: string }[]
   workspaces: { id: string; name: string }[]
 }
-export const stages = [
-  { id: 'new', label: 'New', color: '#51658e' },
-  { id: 'contacted', label: 'Contacted', color: '#073bfc' },
-  { id: 'qualified', label: 'Qualified', color: '#7254bb' },
-  { id: 'booked', label: 'Booked', color: '#0075bb' },
-  { id: 'follow_up', label: 'Follow up', color: '#c05d10' },
-  { id: 'won', label: 'Won', color: '#17388a' },
-  { id: 'lost', label: 'Lost', color: '#a14c60' },
-]
 export function dateKey(d: Date) {
   return [
     d.getFullYear(),

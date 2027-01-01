@@ -11,7 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Search,
-  GripVertical,
+  FileUp,
   RefreshCw,
 } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
@@ -21,9 +21,13 @@ import { api, contactsService } from '@/services/api'
 import { getErrorMessage } from '@/lib/api-utils'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import BoardCanvas from './BoardCanvas.vue'
+import PeoplePicker from './PeoplePicker.vue'
+import TrelloImport from './TrelloImport.vue'
 import CustomerPicker from './CustomerPicker.vue'
 import {
-  stages,
+  type Column,
+  type Directory,
   atDay,
   dateKey,
   dayLabel,
@@ -43,7 +47,8 @@ const org = ref('')
 const board = ref('')
 const details = ref<BoardDetails>()
 const slots = ref<Slot[]>([])
-const tab = ref<'board' | 'calendar'>('board')
+const tab = ref<'board' | 'calendar'>(route.query.tab === 'calendar' ? 'calendar' : 'board')
+watch(()=>route.query.tab,v=>{tab.value=v==='calendar'?'calendar':'board'})
 const search = ref('')
 const busy = ref(false)
 const loading = ref(true)
@@ -56,7 +61,74 @@ const name = ref('')
 const recipient = ref('')
 const workspace = ref('')
 const agent = ref('')
-const drag = ref<Card>()
+const stages = computed(() => details.value?.columns || [])
+const directory = ref<Directory>({ members: [], teams: [] })
+const pickedTeams = ref<string[]>([])
+const pickedMembers = ref<string[]>([])
+const sharedTeams = ref<string[]>([])
+const labels = ref('')
+const notes = ref('')
+const currentTask = ref<Card>()
+const assignee = ref('')
+const colEdit = ref({ id: '', label: '', action: 'add', destination: '' })
+function prepareCard(c?: Card, stage?: string) {
+  currentTask.value = c
+  pickedMembers.value = [...(c?.details?.members || [])]
+  pickedTeams.value = [...(c?.details?.teams || [])]
+  labels.value = c?.details?.labels?.join(', ') || ''
+  notes.value = c?.details?.notes || ''
+  draft.value = {
+    title: c?.title || '',
+    stage: c?.stage || stage || stages.value[0]?.id || 'new',
+    due: c?.due_at ? dateTimeLocal(new Date(c.due_at)) : '',
+  }
+}
+function addTask(stage?: string) {
+  selected.value = null
+  prepareCard(undefined, stage)
+  dialog.value = 'task'
+}
+function editTask(c: Card) {
+  if (c.contact_id) {
+    void openCustomer(c.contact_id)
+    return
+  }
+  selected.value = null
+  prepareCard(c)
+  dialog.value = 'task'
+}
+function editColumn(action: string, col?: Column) {
+  colEdit.value = {
+    action,
+    id: col?.id || '',
+    label: col?.label || '',
+    destination: stages.value.find((s) => s.id !== col?.id)?.id || '',
+  }
+  if (action === 'left' || action === 'right') submitColumn()
+  else dialog.value = 'column'
+}
+function submitColumn() {
+  void save(() => api.put('/boards/' + board.value + '/columns', colEdit.value), 'Columns updated')
+}
+async function imported(b: Board) {
+  dialog.value = ''
+  tab.value = 'board'
+  boards.value.push(b)
+  await switchBoard(b.id)
+  toast.success('Imported ' + b.name)
+}
+function openShare() {
+  sharedTeams.value = [...(details.value?.team_ids || [])]
+  dialog.value = 'share'
+}
+function shareTeams() {
+  void save(
+    () => api.put('/boards/' + board.value + '/teams', { teams: sharedTeams.value }),
+    'Team access saved',
+    true,
+  )
+}
+
 const day = ref(atDay(new Date(), 0))
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const week = computed(() =>
@@ -73,8 +145,11 @@ const overdue = (c: Card) =>
 const filtered = computed(() =>
   cards.value.filter(
     (c) =>
+      (!assignee.value ||
+        c.details?.members?.includes(assignee.value) ||
+        c.details?.teams?.includes(assignee.value)) &&
       (!overdueOnly.value || overdue(c)) &&
-      [c.customer, c.title, c.id.slice(0, 6)]
+      [c.customer, c.title, c.details?.notes, ...(c.details?.labels || []), c.id.slice(0, 6)]
         .join(' ')
         .toLowerCase()
         .includes(search.value.toLowerCase().trim()),
@@ -95,6 +170,11 @@ const heading = computed(
   () =>
     ({
       create: 'New board',
+      task: currentTask.value ? 'Edit card' : 'Add card',
+      column: (
+        { add: 'Add column', rename: 'Rename column', delete: 'Delete column' } as Record<string, string>
+      )[colEdit.value.action],
+      import: 'Import from Trello',
       share: 'Share board',
       card: 'Customer status',
       publish: 'Publish availability',
@@ -117,11 +197,7 @@ function confirmSlot(item: Slot) {
 }
 function editCard() {
   const c = cards.value.find((c) => c.contact_id === selected.value?.id && !!selected.value)
-  draft.value = {
-    title: c?.title || '',
-    stage: c?.stage || 'new',
-    due: c?.due_at ? dateTimeLocal(new Date(c.due_at)) : '',
-  }
+  prepareCard(c)
   dialog.value = 'card'
 }
 watch(selected, () => {
@@ -165,6 +241,7 @@ async function refresh() {
 }
 async function switchBoard(id: string) {
   if (board.value && id !== board.value) selected.value = null
+  assignee.value = ''
   board.value = id
   details.value = undefined
   slots.value = []
@@ -176,6 +253,13 @@ async function switchBoard(id: string) {
 async function load() {
   loading.value = true
   try {
+    if (write.value) {
+      try {
+        directory.value = (await api.get('/boards/directory')).data.data
+      } catch {
+        toast.error('Unable to load the workspace directory. Reload before assigning cards.')
+      }
+    }
     const { data } = await api.get('/boards')
     boards.value = data.data.boards || []
     org.value = data.data.workspace_id
@@ -249,18 +333,42 @@ function share(revoke?: string) {
   )
 }
 function updateCard() {
-  if (!selected.value) return
+  const task = dialog.value === 'task'
+  if (task ? !draft.value.title.trim() : !selected.value) return
+  const previousDue = currentTask.value?.due_at
   const fields = {
-    contact_id: selected.value.id,
+    contact_id: task || currentTask.value ? undefined : selected.value?.id,
+    card_id: currentTask.value?.id,
+    details: {
+      members: pickedMembers.value,
+      teams: pickedTeams.value,
+      notes: notes.value,
+      labels:
+        labels.value === currentTask.value?.details?.labels?.join(', ')
+          ? currentTask.value.details.labels
+          : [
+              ...new Set(
+                labels.value
+                  .split(',')
+                  .map((l) => l.trim())
+                  .filter(Boolean),
+              ),
+            ],
+    },
     title: draft.value.title,
     stage: draft.value.stage,
-    due_at: draft.value.due ? new Date(draft.value.due).toISOString() : null,
+    due_at: previousDue && draft.value.due === dateTimeLocal(new Date(previousDue))
+      ? previousDue
+      : draft.value.due ? new Date(draft.value.due).toISOString() : null,
   }
-  void save(() => api.put(`/boards/${board.value}/cards`, fields), 'Customer status saved')
+  void save(
+    () => api.put(`/boards/${board.value}/cards`, fields),
+    task ? 'Card saved' : 'Customer status saved',
+  )
 }
 function move(card: Card | undefined, stage: string) {
-  drag.value = undefined
-  if (!card || stage === card.stage || !write.value) return
+  if (!card || stage === card.stage || !write.value || busy.value) return
+  card.stage = stage
   void save(() => api.put(`/boards/${board.value}/cards`, { card_id: card.id, stage }), 'Status updated')
 }
 async function openCustomer(id: string, book = false) {
@@ -314,7 +422,7 @@ function act(s: Slot, action: string) {
 
 <template>
   <section class="planner flex h-full min-h-0 flex-col">
-    <header class="border-b bg-background px-5 pb-5 pt-6 md:px-8">
+    <header class="board-header border-b bg-background px-5 pb-4 pt-5 md:px-8">
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex flex-wrap items-center gap-4">
           <h1 class="text-4xl">{{ tab === 'board' ? 'Boards' : 'Calendar' }}</h1>
@@ -331,21 +439,27 @@ function act(s: Slot, action: string) {
             <Plus class="size-4" />New board
           </button>
         </div>
-        <div v-if="details" class="flex flex-wrap gap-2">
-          <Button variant="ghost" size="icon" aria-label="Refresh" @click="refresh"
-            ><RefreshCw class="size-4"
-          /></Button>
-          <Button v-if="details.owner && write" variant="outline" @click="dialog = 'share'"
-            ><Users class="size-4 mr-2" />Share</Button
+        <div class="flex flex-wrap gap-2">
+          <Button v-if="write" variant="outline" @click="dialog = 'import'"
+            ><FileUp class="size-4 mr-2" />Import Trello</Button
           >
-          <Button
-            v-if="write && tab === 'board'"
-            @click="newCard"
-            ><Plus class="mr-1 size-4" />Add customer</Button
-          >
-          <Button v-if="write && tab === 'calendar'" @click="publish"
-            ><Plus class="mr-1 size-4" />Add slots</Button
-          >
+          <template v-if="details">
+            <Button variant="ghost" size="icon" aria-label="Refresh" @click="refresh"
+              ><RefreshCw class="size-4"
+            /></Button>
+            <Button v-if="details.owner && write" variant="outline" @click="openShare"
+              ><Users class="size-4 mr-2" />Share</Button
+            >
+            <Button v-if="write && tab === 'board'" variant="outline" @click="newCard"
+              ><Plus class="mr-1 size-4" />Add customer</Button
+            >
+            <Button v-if="write && tab === 'board'" @click="addTask()"
+              ><Plus class="size-4 mr-1" />Add card</Button
+            >
+            <Button v-if="write && tab === 'calendar'" @click="publish"
+              ><Plus class="mr-1 size-4" />Add slots</Button
+            >
+          </template>
         </div>
       </div>
       <div v-if="details" class="mt-5 flex flex-wrap items-center gap-4">
@@ -358,6 +472,20 @@ function act(s: Slot, action: string) {
           </button>
         </div>
         <template v-if="tab === 'board'">
+          <select
+            v-if="directory.members.length || directory.teams.length"
+            v-model="assignee"
+            aria-label="Filter assignments"
+            class="max-w-44"
+          >
+            <option value="">All assignments</option>
+            <optgroup label="Members">
+              <option v-for="m in directory.members" :key="m.id" :value="m.id">{{ m.name }}</option>
+            </optgroup>
+            <optgroup label="Teams">
+              <option v-for="t in directory.teams" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </optgroup>
+          </select>
           <label class="flex items-center gap-2 border-b p-2 text-sm"
             ><Search class="size-4" /><input
               v-model="search"
@@ -368,6 +496,9 @@ function act(s: Slot, action: string) {
           /></label>
           <button class="pill border" :aria-pressed="overdueOnly" @click="overdueOnly = !overdueOnly">
             <Clock3 class="size-4" />Overdue · {{ cards.filter(overdue).length }}
+          </button>
+          <button class="link ml-auto" v-if="write && details.owner" @click="editColumn('add')">
+            <Plus class="size-4" />Add column
           </button>
         </template>
         <template v-else>
@@ -392,75 +523,21 @@ function act(s: Slot, action: string) {
       </p>
       <Button v-if="write" @click="dialog = 'create'">Create a board</Button>
     </div>
-    <div v-else-if="details && tab === 'board'" class="flex min-h-0 flex-1 gap-4 overflow-x-auto p-5 md:px-8">
-      <section
-        v-for="stage in stages"
-        :key="stage.id"
-        class="flex w-64 shrink-0 flex-col border-t-[3px] bg-muted/60 p-3"
-        :style="{ borderColor: stage.color }"
-        @dragover.prevent
-        @drop.prevent="move(drag, stage.id)"
-      >
-        <div class="mb-4 flex items-center justify-between">
-          <h2 class="text-xl">{{ stage.label }}</h2>
-          <span class="rounded-full bg-background px-2 text-xs">{{
-            filtered.filter((c) => c.stage === stage.id).length
-          }}</span>
-        </div>
-        <div class="min-h-0 space-y-3 overflow-y-auto">
-          <article
-            v-for="card in filtered.filter((c) => c.stage === stage.id)"
-            :key="card.id"
-            :draggable="write"
-            class="space-y-3 border bg-background p-3 shadow-sm"
-            @dragstart="drag = card"
-            @dragend="drag = undefined"
-          >
-            <div class="flex items-start gap-1 break-words text-sm font-semibold">
-              <GripVertical v-if="write" class="mt-0.5 size-4 shrink-0 cursor-grab text-muted-foreground" />
-              <span class="min-w-0">{{
-                card.customer || card.title || 'Shared card #' + card.id.slice(0, 6)
-              }}</span>
-              <RouterLink
-                v-if="card.contact_id"
-                class="ml-auto"
-                :to="'/chat/' + card.contact_id"
-                aria-label="Open conversation"
-                ><ArrowUpRight class="size-4"
-              /></RouterLink>
-            </div>
-            <p v-if="card.foreign" class="text-xs text-muted-foreground">Shared from another workspace</p>
-            <p v-else-if="card.title" class="break-words text-sm">{{ card.title }}</p>
-            <p
-              v-if="card.due_at"
-              class="flex items-center gap-1 text-xs"
-              :class="overdue(card) ? 'text-destructive' : 'text-muted-foreground'"
-            >
-              <Clock3 class="size-3" />{{ dayLabel(card.due_at) }} · {{ timeLabel(card.due_at) }}
-            </p>
-            <select
-              v-if="write"
-              aria-label="Move to status"
-              class="w-full"
-              :value="card.stage"
-              @change="move(card, ($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="s in stages" :key="s.id" :value="s.id">{{ s.label }}</option>
-            </select>
-            <div v-if="write && card.contact_id" class="flex justify-between">
-              <button class="link" @click="openCustomer(card.contact_id)">Edit</button>
-              <button class="link" @click="openCustomer(card.contact_id, true)">Book a slot</button>
-            </div>
-          </article>
-          <p
-            v-if="!filtered.some((c) => c.stage === stage.id)"
-            class="border border-dashed p-5 text-center text-xs text-muted-foreground"
-          >
-            No cards
-          </p>
-        </div>
-      </section>
-    </div>
+    <BoardCanvas
+      v-else-if="details && tab === 'board'"
+      :key="board"
+      :columns="stages"
+      :owner="details.owner"
+      :cards="filtered"
+      :directory="directory"
+      :write="write"
+      :overdue="overdue"
+      @move="move"
+      @column="editColumn"
+      @add="addTask"
+      @edit="editTask"
+      @book="openCustomer($event, true)"
+    />
     <div v-else-if="details" class="min-h-0 flex-1 overflow-auto p-4 md:px-8">
       <div
         v-if="selected"
@@ -525,12 +602,7 @@ function act(s: Slot, action: string) {
             >
               Remove
             </button>
-            <Button
-              v-if="available(s)"
-              :disabled="busy"
-              @click="confirmSlot(s)"
-              >Book</Button
-            >
+            <Button v-if="available(s)" :disabled="busy" @click="confirmSlot(s)">Book</Button>
             <template v-if="s.status === 'confirmed' && s.notification !== 'sending'">
               <button v-if="s.notification === 'failed'" class="link" @click="act(s, 'retry')">
                 Retry message
@@ -547,7 +619,7 @@ function act(s: Slot, action: string) {
       :open="!!dialog"
       @update:open="
         (open) => {
-          if (!open) dialog = ''
+          if (!open && !busy) dialog = ''
         }
       "
     >
@@ -558,6 +630,40 @@ function act(s: Slot, action: string) {
             boards.find((b) => b.id === board)?.name || 'Workspace planner'
           }}</DialogDescription></DialogHeader
         >
+        <TrelloImport
+          v-if="dialog === 'import'"
+          :directory="directory"
+          @working="busy = $event"
+          @done="imported"
+        />
+        <form v-if="dialog === 'column'" class="editor" @submit.prevent="submitColumn">
+          <template v-if="colEdit.action === 'delete'">
+            <p>
+              Move every card in <strong>{{ colEdit.label }}</strong
+              >, including hidden cards and future automated updates, to another column.
+            </p>
+            <label
+              >Move cards to<select v-model="colEdit.destination" required>
+                <option
+                  v-for="dest in stages.filter((s) => s.id !== colEdit.id)"
+                  :key="dest.id"
+                  :value="dest.id"
+                >
+                  {{ dest.label }}
+                </option>
+              </select></label
+            >
+            <Button variant="destructive" :disabled="busy || !colEdit.destination"
+              >Move cards and delete column</Button
+            >
+          </template>
+          <template v-else>
+            <label
+              >Column name<input v-model.trim="colEdit.label" required maxlength="100" autofocus
+            /></label>
+            <Button :disabled="busy || !colEdit.label">{{ heading }}</Button>
+          </template>
+        </form>
         <form v-if="dialog === 'create'" class="editor" @submit.prevent="create">
           <label
             >Board name<input v-model.trim="name" required maxlength="90" placeholder="Customer pipeline"
@@ -566,9 +672,15 @@ function act(s: Slot, action: string) {
         </form>
         <form v-if="dialog === 'share'" class="editor" @submit.prevent="share()">
           <p>
-            Members can move cards if they can write in Chat. Other workspaces see shared titles and statuses
-            only. Keep personal details out of shared titles.
+            Members with write access to Conversations can move cards. Other workspaces see shared titles and
+            statuses only. Keep personal details out of shared titles.
           </p>
+          <template v-if="directory.teams.length || sharedTeams.length">
+            <PeoplePicker v-model="sharedTeams" label="Workspace teams" :items="directory.teams" />
+            <Button variant="outline" type="button" :disabled="busy" @click="shareTeams"
+              >Save team access</Button
+            >
+          </template>
           <label
             >Share with<select v-model="workspace">
               <option value="">One workspace member</option>
@@ -584,23 +696,45 @@ function act(s: Slot, action: string) {
             {{ s.label }}<button type="button" class="text-destructive" @click="share(s.id)">Revoke</button>
           </div>
         </form>
-        <form v-if="dialog === 'card'" class="editor" @submit.prevent="updateCard">
-          <CustomerPicker v-model="selected" />
+        <form v-if="dialog === 'card' || dialog === 'task'" class="editor" @submit.prevent="updateCard">
+          <CustomerPicker v-if="dialog === 'card'" v-model="selected" />
           <label
-            >Customer status<select v-model="draft.stage">
+            >{{ dialog === 'task' ? 'Column' : 'Customer status'
+            }}<select v-model="draft.stage">
               <option v-for="s in stages" :key="s.id" :value="s.id">{{ s.label }}</option>
             </select></label
           >
           <label
-            >Shared title (optional)<input
+            >{{ dialog === 'task' ? 'Card title' : 'Shared title (optional)'
+            }}<input
               v-model="draft.title"
-              maxlength="100"
+              :required="dialog === 'task'"
+              maxlength="512"
               placeholder="e.g. Product consultation"
           /></label>
           <p>Anyone sharing this board can see the title. Leave out customer details.</p>
+          <label
+            >Notes<textarea
+              class="border rounded-md p-2 bg-card"
+              rows="3"
+              maxlength="50000"
+              v-model="notes"
+            />
+          </label>
+          <label>Labels<input placeholder="Separate with commas" v-model="labels" /></label>
+          <PeoplePicker v-model="pickedTeams" label="Teams" :items="directory.teams" />
+          <PeoplePicker v-model="pickedMembers" label="Members" :items="directory.members" />
+          <p>Assignments do not grant board or conversation access.</p>
           <label>Follow-up date and time<input v-model="draft.due" type="datetime-local" /></label>
-          <Button :disabled="busy || !selected">Save status</Button>
-          <Button type="button" variant="outline" :disabled="!selected || selected.blocked" @click="showSlots"
+          <Button :disabled="busy || (dialog === 'task' ? !draft.title.trim() : !selected)">{{
+            dialog === 'task' ? 'Save card' : 'Save status'
+          }}</Button>
+          <Button
+            v-if="dialog === 'card'"
+            type="button"
+            variant="outline"
+            :disabled="!selected || selected.blocked"
+            @click="showSlots"
             >View slots and book instead</Button
           >
         </form>
@@ -630,7 +764,7 @@ function act(s: Slot, action: string) {
           </div>
           <CustomerPicker v-model="selected" />
           <p>
-            This books the slot, moves the customer to Booked and queues a WhatsApp confirmation. Outside the
+            This books the slot, updates the board and queues a WhatsApp confirmation. Outside the
             24-hour window an approved appointment_confirmation template is required.
           </p>
           <Button :disabled="busy || !selected || selected.blocked">Confirm and send</Button>
@@ -641,6 +775,28 @@ function act(s: Slot, action: string) {
 </template>
 
 <style scoped>
+.board-header {
+  flex: none;
+  max-height: 48%;
+  overflow: auto;
+}
+.planner select,
+.editor input,
+.editor select {
+  border-radius: 7px;
+}
+@media (max-width: 720px) {
+  .board-header {
+    padding: 14px;
+  }
+  .board-header .flex-wrap {
+    gap: 8px;
+  }
+  .board-header .mt-5 {
+    margin-top: 12px;
+  }
+}
+
 .planner select,
 .editor input,
 .editor select {

@@ -40,6 +40,8 @@ import { widgetsService, type DashboardWidget, type WidgetData, type LayoutItem 
 import { useOrganizationsStore } from '@/stores/organizations'
 import { useAuthStore } from '@/stores/auth'
 import {
+  CalendarDays,
+  Columns3,
   MessageSquare,
   Users,
   Bot,
@@ -86,6 +88,15 @@ const greeting = computed(() => {
   const name = authStore.user?.full_name?.trim().split(/\s+/)[0]
   return name ? t('workspace.overview.' + period, { name }) : t('dashboard.title')
 })
+
+const quickActions = computed(()=>[
+ {name:t('nav.chat'),to:'/chat',icon:MessageSquare,permission:'chat'},
+ {name:'Boards',to:'/boards',icon:Columns3,permission:'chat'},
+ {name:'Calendar',to:'/boards?tab=calendar',icon:CalendarDays,permission:'chat'},
+ {name:t('nav.contacts'),to:'/settings/contacts',icon:Contact,permission:'contacts'},
+ {name:t('nav.campaigns'),to:'/campaigns',icon:Megaphone,permission:'campaigns'},
+ {name:t('nav.templates'),to:'/templates',icon:FileText,permission:'templates'}
+].filter(item=>authStore.hasPermission(item.permission,'read')).slice(0,4))
 
 // Permission checks
 const canCreateWidget = computed(() => authStore.hasPermission('analytics', 'write'))
@@ -749,6 +760,12 @@ onMounted(() => {
           </div>
         </header>
 
+        <nav v-if="quickActions.length" aria-label="Quick access" class="workspace-jumps">
+          <RouterLink v-for="action in quickActions" :key="action.to" :to="action.to">
+            <component :is="action.icon" class="size-[21px]"/><span>{{action.name}}</span>
+          </RouterLink>
+        </nav>
+        <h2 class="metrics-heading">Overview</h2>
         <DashboardOverview :from="overviewRange.from" :to="overviewRange.to" />
         <div v-if="canCreateWidget || gridLayout.length" class="widget-tools">
             <Button v-if="canCreateWidget" variant="outline" size="sm" @click="openAddWidgetDialog" class="border-input bg-card text-foreground hover:bg-accent">

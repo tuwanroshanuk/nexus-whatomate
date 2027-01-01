@@ -18,6 +18,8 @@ import { authService } from '@/services/api'
 import CodaitBrand from './CodaitBrand.vue'
 import OrganizationSwitcher from './OrganizationSwitcher.vue'
 import UserMenu from './UserMenu.vue'
+import WorkspaceToolbar from './WorkspaceToolbar.vue'
+import '@/assets/workspace.css'
 import ActiveCallPanel from '@/components/calling/ActiveCallPanel.vue'
 import { ScrollToTop } from '@/components/shared'
 import { navigationSections, type NavSection } from './navigation'
@@ -33,6 +35,7 @@ const isCollapsed = computed(() => desktop.value && sidebarCollapsed.value)
 const smallScreen = useMediaQuery('(max-width: 820px)')
 const isThread = computed(() => smallScreen.value && route.name === 'chat-conversation' && !!route.params.contactId)
 const isMobileMenuOpen = ref(false)
+const hasToolbar = computed(() => desktop.value && route.name !== 'chat-conversation' && route.name !== 'chat')
 watch(() => route.path, () => { isMobileMenuOpen.value = false })
 watch(desktop, (isDesktop) => { if (isDesktop) isMobileMenuOpen.value = false })
 
@@ -199,10 +202,11 @@ const handleLogout = async () => {
           </RouterLink>
         </template>
       </nav>
-      <UserMenu :collapsed="isCollapsed" @logout="handleLogout" />
+      <UserMenu v-if="!hasToolbar" :collapsed="isCollapsed" @logout="handleLogout" />
     </aside>
 
     <main id="main-content" :class="{ 'is-thread': isThread, 'settings-area': route.path.startsWith('/settings') }" class="workspace-main flex flex-col min-w-0 flex-1 overflow-hidden bg-background" :inert="isMobileMenuOpen">
+      <WorkspaceToolbar v-if="hasToolbar" :sections="navSections" @logout="handleLogout" />
       <RouterLink v-if="route.path.startsWith('/settings/')" to="/settings" class="settings-return">
         <ChevronLeft class="size-4" /> All settings
       </RouterLink>
